@@ -122,15 +122,16 @@ final class ReportView: NSView {
 
     /// Paints the whole window in a flipped context; also used by the checks.
     func paint(_ ctx: CGContext) {
-        ctx.setFillColor(ProgressArt.rgb(0x101012))
+        let theme = UiTheme.forOutfit(cat.outfit)
+        ctx.setFillColor(theme.panelEdge.cgColor)
         ctx.fill(CGRect(origin: .zero, size: Self.size))
         for button in Button.allCases where isVisible(button) {
             let selected = isSelected(button), enabled = isEnabled(button)
-            let fill = selected ? ReportCard.accent : (hoveredButton == button && enabled ? ReportCard.line : ReportCard.raised)
-            let ink = selected ? ReportCard.panel : (enabled ? ReportCard.ink : 0x62615D)
+            let fill = selected ? theme.accent : (hoveredButton == button && enabled ? theme.line : theme.raised)
+            let ink = selected ? theme.panel : (enabled ? theme.text : UiTheme.mix(theme.panel, theme.subtext, 0.5))
             ReportCard.button(ctx, title(of: button), in: frame(of: button), fill: fill, ink: ink, bold: selected)
         }
-        ReportCard.rounded(ctx, CGRect(origin: Self.cardOrigin, size: ReportCard.size), 16, ProgressArt.rgb(ReportCard.panel))
+        ReportCard.rounded(ctx, CGRect(origin: Self.cardOrigin, size: ReportCard.size), 16, theme.panel.cgColor)
         ctx.saveGState()
         ctx.translateBy(x: Self.cardOrigin.x, y: Self.cardOrigin.y)
         ReportCard.draw(ctx, tracker, cat: cat, page: page, back: back, hovered: hoveredBar)
@@ -201,7 +202,7 @@ final class ReportView: NSView {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ctx.setFillColor(ProgressArt.rgb(ReportCard.panel))
+        ctx.setFillColor(UiTheme.forOutfit(cat.outfit).panel.cgColor)
         ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
         ctx.translateBy(x: 0, y: CGFloat(height))
         ctx.scaleBy(x: Self.exportScale, y: -Self.exportScale)

@@ -128,11 +128,17 @@ for (page, name) in [(ReportCard.Page.day, "report-day.png"), (.week, "report-we
     check(accent > 2000, "Every page should draw its chart or level bar")
     save(picture, name)
 }
+model.outfit = .santaHat
+let christmas = canvas(440, 618, scale: 2) { ReportView(busy, cat: model, page: .day).paint($0) }
+let corner = [UInt8](pixels(christmas))[((60 * 2) * 880 + 440) * 4 ..< ((60 * 2) * 880 + 440) * 4 + 3]
+check(Array(corner) == [0x14, 0x35, 0x2B], "The card should be pine green at Christmas")
+save(christmas, "report-christmas.png")
+model.outfit = .none
 check(ReportCard.bar(at: CGPoint(x: 25, y: 335), page: .day) == 0 && ReportCard.bar(at: CGPoint(x: 375, y: 335), page: .week) == 6 &&
       ReportCard.bar(at: CGPoint(x: 100, y: 335), page: .achievements) == nil, "Bars should be found under the pointer")
 save(canvas(360, 320, scale: 2) { ctx in
     CatRenderer.draw(in: ctx, physics: model, showPermissionPill: false)
-    ReportCard.notice(ctx, busy.notices[0], age: 1)
+    ReportCard.notice(ctx, busy.notices[0], age: 1, theme: .everyday)
 }, "notice.png")
 
 if failures > 0 {

@@ -207,12 +207,11 @@ enum ProgressArt {
     }
 
     /// Paw print for achievements without a reward.
-    static func paw(_ ctx: CGContext, _ hex: Int) {
-        ctx.setFillColor(rgb(hex))
+    static func paw(_ ctx: CGContext, _ color: NSColor) {
+        ctx.setFillColor(color.cgColor)
         ctx.fillEllipse(in: CGRect(x: -5, y: -0.5, width: 10, height: 8))
-        dot(ctx, hex, -6.2, -2.6, 2.1)
-        dot(ctx, hex, -2.3, -5.8, 2.3)
-        dot(ctx, hex, 2.3, -5.8, 2.3)
-        dot(ctx, hex, 6.2, -2.6, 2.1)
+        for (x, y, radius) in [(-6.2, -2.6, 2.1), (-2.3, -5.8, 2.3), (2.3, -5.8, 2.3), (6.2, -2.6, 2.1)] as [(CGFloat, CGFloat, CGFloat)] {
+            ctx.fillEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+        }
     }
 }
