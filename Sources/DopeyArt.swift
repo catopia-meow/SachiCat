@@ -62,6 +62,7 @@ enum DopeyArt {
 
     static func hat(_ ctx: CGContext, _ p: CatPhysics) {
         Outfits.wear(ctx, p, crownY: -31, scale: 1.15)
+        ProgressArt.wearOnHood(ctx, p)
     }
 
     private static let rgb = CGColorSpaceCreateDeviceRGB()

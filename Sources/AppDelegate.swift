@@ -19,6 +19,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var showAudioFailure = false
     private var isHandingOverToNewerCopy = false
 
+    // Affection, achievements and typing reports.
+    private lazy var progress = ProgressTracker.load(todayKeys: InputEngine.shared.totalKeystrokesToday,
+                                                     petCount: overlayWindow.catView.physics.totalPetSessions)
+    private let reportWindow = ReportWindow()
+    private var observedPets = 0
+    private var nextProgressCheck: CFTimeInterval = 0
+    private var nextProgressSave: CFTimeInterval = 0
+
     private let currentAppVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as! String
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -56,6 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         updateDeskMode()
+        observedPets = catView.physics.totalPetSessions
+        syncProgress() // loads the counts before the first key can arrive
 
         // Wire dual-layer InputEngine -> CatPhysics
         let engine = InputEngine.shared
@@ -64,6 +74,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 let physics = self.overlayWindow.catView.physics
                 self.observedKeyActivity = InputEngine.shared.lastKeyActivityTime
+                let clock = DayNumber.now()
+                self.progress.addKey(day: clock.serial, hour: clock.hour, at: CACurrentMediaTime()) // the count, not the key
+                if CACurrentMediaTime() >= self.nextProgressCheck { self.syncProgress() } // also while the cat is hidden
                 physics.resumeFromInput(self.observedKeyActivity)
                 physics.triggerKeyDown(key)
                 self.wakeRenderLoopToActive()
@@ -98,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         renderTimer?.invalidate()
         audio.stop()
         InputEngine.shared.flushStats()
+        syncProgress(force: true)
         InputEngine.shared.stop()
     }
 
@@ -201,6 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if now >= nextClockCheck {
             nextClockCheck = now + 1
             physics.observeClock(Date())
+            syncProgress()
         }
         if now >= nextDeskCheck && CatSettings.shared.deskMode == .automatic {
             nextDeskCheck = now + 0.5
@@ -223,6 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 physics.resumeFromInput(observedMouseActivity)
             }
         }
+        advanceNotice(dt)
         view.needsDisplay = true
         // Same cadence rules as Windows and Linux.
         scheduleRenderTimer(interval: frameInterval(now: now, physics: physics, engine: engine))
@@ -240,6 +256,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return Self.activeFrameInterval
         }
         return physics.sleepiness > 0.96 ? Self.sleepingFrameInterval : Self.idleFrameInterval
+    }
+
+    // MARK: - Affection, Achievements & Reports
+
+    /// Moves new counts into the affection totals and saves them every few seconds.
+    private func syncProgress(force: Bool = false) {
+        let now = CACurrentMediaTime()
+        nextProgressCheck = now + 1
+        let pets = overlayWindow.catView.physics.totalPetSessions
+        let day = DayNumber.now().serial
+        progress.beginDay(day)
+        progress.addPets(day: day, count: pets - observedPets)
+        observedPets = pets
+        progress.update()
+        if progress.dirty && (force || now >= nextProgressSave) {
+            progress.save()
+            nextProgressSave = now + 5
+        }
+    }
+
+    private func advanceNotice(_ dt: CGFloat) {
+        let view = overlayWindow.catView
+        if let shown = view.notice {
+            let age = shown.age + dt
+            view.notice = age < ReportCard.noticeSeconds ? (shown.item, age) : nil
+        } else if let next = progress.notices.first {
+            view.notice = (next, 0)
+            progress.dismissNotice()
+        }
+    }
+
+    /// Affection, reports and the unlocked accessories.
+    private func addProgressItems(to menu: NSMenu) {
+        let levelItem = NSMenuItem(title: "好感度 \(progress.levelTitle)…", action: #selector(showAchievements), keyEquivalent: "")
+        levelItem.target = self
+        menu.addItem(levelItem)
+        let reportItem = NSMenuItem(title: "打字日报…", action: #selector(showReport), keyEquivalent: "")
+        reportItem.target = self
+        menu.addItem(reportItem)
+        let wearMenu = NSMenu()
+        wearMenu.autoenablesItems = false
+        for accessory in Accessory.allCases {
+            let owned = progress.owns(accessory)
+            let rule = owned ? nil : Achievement.all.first { $0.reward == accessory }?.rule
+            let item = NSMenuItem(title: accessory.title + (rule.map { "（\($0)后解锁）" } ?? ""),
+                                  action: #selector(selectAccessory(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = accessory.rawValue
+            item.isEnabled = owned
+            item.state = CatSettings.shared.accessory == accessory ? .on : .off
+            wearMenu.addItem(item)
+        }
+        let wearItem = NSMenuItem(title: "小配饰", action: nil, keyEquivalent: "")
+        wearItem.submenu = wearMenu
+        menu.addItem(wearItem)
+        menu.addItem(.separator())
+    }
+
+    @objc private func showAchievements() {
+        syncProgress()
+        reportWindow.show(progress, cat: overlayWindow.catView.physics, page: .achievements)
+    }
+
+    @objc private func showReport() {
+        syncProgress()
+        reportWindow.show(progress, cat: overlayWindow.catView.physics, page: .day)
+    }
+
+    @objc private func selectAccessory(_ sender: NSMenuItem) {
+        guard let accessory = Accessory(rawValue: sender.tag), progress.owns(accessory) else { return }
+        CatSettings.shared.accessory = accessory
+        overlayWindow.catView.physics.accessory = accessory
     }
 
     // MARK: - Menu Bar Icon & Menu
@@ -291,6 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(statsItem)
 
         menu.addItem(.separator())
+        addProgressItems(to: menu)
 
         // Visibility & Interactive modes
         let visItem = NSMenuItem(title: isPetVisible ? "隐藏小黑猫" : "显示小黑猫", action: #selector(toggleVisibility), keyEquivalent: "")
@@ -495,7 +584,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if physics.listening && action != .doubleClickWake { stopMusic() }
         switch action {
-        case .treat: physics.offerTreat()
+        case .treat:
+            physics.offerTreat()
+            progress.addTreat(day: DayNumber.now().serial) // the hourly meals do not count
         case .sleep: physics.sleep()
         case .wake: physics.wake()
         case .doubleClickWake:

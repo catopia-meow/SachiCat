@@ -109,6 +109,9 @@ final class CatSettings {
     var holidayOutfits: Bool {
         didSet { UserDefaults.standard.set(holidayOutfits, forKey: "KuroCat.HolidayOutfits") }
     }
+    var accessory: Accessory { // the chosen reward
+        didSet { UserDefaults.standard.set(accessory.rawValue, forKey: "KuroCat.Accessory") }
+    }
     var fullClickThrough: Bool {
         didSet { UserDefaults.standard.set(fullClickThrough, forKey: "KuroCat.FullClickThrough") }
     }
@@ -151,6 +154,7 @@ final class CatSettings {
         footEasterEgg = d.object(forKey: "KuroCat.FootEasterEgg") as? Bool ?? true
         petInteraction = d.object(forKey: "KuroCat.PetInteraction") as? Bool ?? true
         holidayOutfits = d.object(forKey: "KuroCat.HolidayOutfits") as? Bool ?? true
+        accessory = Accessory(rawValue: d.integer(forKey: "KuroCat.Accessory")) ?? .none
         fullClickThrough = d.object(forKey: "KuroCat.FullClickThrough") as? Bool ?? false
         fullScreenOverlay = d.object(forKey: "KuroCat.FullScreenOverlay") as? Bool ?? true
         let savedScale = d.double(forKey: "KuroCat.Scale")
@@ -420,6 +424,7 @@ final class CatPhysics {
     private(set) var petHeadIntensity: CGFloat = 0  // 0..1 -> happy closed lime lines
     private(set) var petBodyIntensity: CGFloat = 0  // 0..1 -> blissful half-squint
     var outfit = Season.Outfit.none // set from the local date once a second
+    var accessory = Accessory.none // set from the settings once a second
     private(set) var totalPetSessions: Int = UserDefaults.standard.integer(forKey: "KuroCat.PetCount")
     private var petStrokeAccumulator: CGFloat = 0
     private var lastPetTime: CFTimeInterval = 0
@@ -886,6 +891,7 @@ final class CatPhysics {
     }
 
     func observeClock(_ date: Date) {
+        accessory = CatSettings.shared.accessory
         outfit = CatSettings.shared.holidayOutfits ? Season.outfit(on: date) : .none
         guard let hour = Calendar.current.dateInterval(of: .hour, for: date)?.start,
               lastHour != hour else { return }
