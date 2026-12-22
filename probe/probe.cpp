@@ -1,4 +1,5 @@
 // show: prints the system pointers as a new process sees them. set: makes and installs the cat ones, with every result.
+#define NOMINMAX
 #define UNICODE
 #define _UNICODE
 #include <windows.h>
