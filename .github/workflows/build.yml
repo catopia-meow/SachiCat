@@ -26,7 +26,14 @@ jobs:
 
       - name: Check Windows renderer
         shell: cmd
-        run: call tests\windows\run.bat
+        run: |
+          mkdir shots
+          call tests\windows\run.bat "%CD%\shots"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots-win
+          path: shots
 
       - name: Build standalone SachiCat.exe
         shell: cmd
@@ -56,7 +63,12 @@ jobs:
         run: bash scripts/check-eye-closure.sh
 
       - name: Check affection, achievements and typing reports
-        run: bash scripts/check-progress.sh
+        run: bash scripts/check-progress.sh "$PWD/shots"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots-mac
+          path: shots
 
       - name: Build Universal SachiCat.app (Apple Silicon + Intel)
         run: |
