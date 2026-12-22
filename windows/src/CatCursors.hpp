@@ -105,6 +105,18 @@ inline HCURSOR create(Shape shape, CatCoatTheme coat, EyeColorTheme eyes, int si
     return CreateIconFromResourceEx(resource.data(), (DWORD)resource.size(), FALSE, 0x00030000, size, size, LR_DEFAULTCOLOR);
 }
 
+/// True while the system's normal arrow is the cat one: same click point and picture width.
+inline bool arrowIsOurs(int size) {
+    ICONINFO info{};
+    if (!GetIconInfo(LoadCursorW(nullptr, IDC_ARROW), &info)) return false;
+    BITMAP picture{};
+    if (info.hbmColor) GetObjectW(info.hbmColor, sizeof(picture), &picture);
+    const POINT hot = hotspotPixels(Shape::Arrow, size);
+    if (info.hbmColor) DeleteObject(info.hbmColor);
+    if (info.hbmMask) DeleteObject(info.hbmMask);
+    return picture.bmWidth == size && (LONG)info.xHotspot == hot.x && (LONG)info.yHotspot == hot.y;
+}
+
 inline void restoreUserPointers() { SystemParametersInfoW(SPI_SETCURSORS, 0, nullptr, 0); }
 
 /// Runs in a second, windowless copy of the app: waits for the first one to end, however that
@@ -125,17 +137,33 @@ public:
     void update(const CatSettings& settings) {
         if (!settings.catCursors) { turnOff(); return; }
         const Look wanted{settings.coatTheme, settings.eyeTheme, pointerSize()};
-        if (on && !stale && wanted == look) return;
+        if (on && !stale && wanted == look) {
+            // Other programs and Windows itself can reload the pointers without telling anyone.
+            const ULONGLONG now = GetTickCount64();
+            if (now - checkedAt < 3000) return;
+            checkedAt = now;
+            if (arrowIsOurs(look.size)) return;
+        }
         if (!guard) startGuard();
+        replaced = 0;
+        lastError = 0;
         for (int i = 0; i < cursorart::ShapeCount; ++i) {
             // Windows takes over the pointer it is given, so it is only freed here when refused.
             const HCURSOR pointer = create(static_cast<Shape>(i), wanted.coat, wanted.eyes, wanted.size);
-            if (pointer && !SetSystemCursor(pointer, SystemIds[i])) DestroyCursor(pointer);
+            if (pointer && SetSystemCursor(pointer, SystemIds[i])) { ++replaced; continue; }
+            lastError = GetLastError();
+            if (pointer) DestroyCursor(pointer);
         }
         look = wanted;
         on = true;
         stale = false;
+        checkedAt = GetTickCount64();
     }
+
+    /// Whether the last swap took effect, and the numbers to report when it did not.
+    bool worked() const { return on && replaced == cursorart::ShapeCount && arrowIsOurs(look.size); }
+    int replaced = 0;
+    DWORD lastError = 0;
 
     /// Windows loaded its own pointers again (settings, display or session change).
     void refresh() { stale = true; }
@@ -178,6 +206,7 @@ private:
 
     Look look{};
     bool on = false, stale = false;
+    ULONGLONG checkedAt = 0;
     HANDLE guard = nullptr;
 };
 

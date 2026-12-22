@@ -938,6 +938,12 @@ void runCommand(AppState& app, UINT cmd) {
         case CMD_TOGGLE_CAT_CURSORS:
             app.settings.catCursors = !app.settings.catCursors;
             app.settings.saveToRegistry();
+            app.pointers.update(app.settings);
+            if (app.settings.catCursors && !app.pointers.worked()) {
+                const std::wstring body = L"换上了 " + std::to_wstring(app.pointers.replaced) + L" / 14 个，错误代码 " +
+                                          std::to_wstring(app.pointers.lastError) + L"。";
+                showTrayBalloon(app, L"SachiCat 没能换上猫猫指针", body.c_str());
+            }
             break;
         case CMD_SHOW_ACHIEVEMENTS:
         case CMD_SHOW_REPORT:
