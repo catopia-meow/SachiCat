@@ -28,6 +28,11 @@ jobs:
         shell: cmd
         run: call tests\windows\run.bat
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots-win
+          path: tests/windows/shots
+
       - name: Build standalone SachiCat.exe
         shell: cmd
         run: |
@@ -56,7 +61,12 @@ jobs:
         run: bash scripts/check-eye-closure.sh
 
       - name: Check focus timer rules
-        run: bash scripts/check-focus.sh
+        run: bash scripts/check-focus.sh "$PWD/shots"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots-mac
+          path: shots
 
       - name: Build Universal SachiCat.app (Apple Silicon + Intel)
         run: |

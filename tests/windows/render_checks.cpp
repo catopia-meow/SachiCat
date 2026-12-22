@@ -215,6 +215,27 @@ static void focusCompanionDrawsAndRests() {
     CHECK(physics.breakDue(1.0f, engine, nowSeconds() + 7200.0, false), "The usual idle nap should still work");
 }
 
+static void shots() {
+    CreateDirectoryW(L"shots", nullptr);
+    CLSID png; CLSIDFromString(L"{557CF406-1A04-11D3-9A73-0000F81EF32E}", &png);
+    int n = 0;
+    for (int state = 0; state < 5; ++state) for (int coat : {4, 0}) {
+        Canvas canvas(720, 640);
+        CatPhysics physics; CatSettings settings; settings.coatTheme = (CatCoatTheme)coat;
+        focus::Companion c;
+        double now = 100;
+        if (state) c.timer.start(c.settings, now);
+        if (state == 1) c.say(now, L"开始专注", L"我在这儿陪你", 10, false);
+        if (state >= 3) { c.timer.tick(c.settings, now, 0); for (int i = 0; i < 1560; ++i) { now += 1; c.timer.tick(c.settings, now, 0); } }
+        if (state == 3) c.say(now, L"休息结束", L"动动键盘或鼠标，就开始下一轮", 10, false);
+        if (state == 4) physics.goToSleep(), physics.sleepiness = 1;
+        { Gdiplus::Graphics g(&canvas.bitmap); g.Clear(Gdiplus::Color(255, 120, 150, 180)); g.ScaleTransform(2, 2);
+          CatRenderer::draw(g, physics, settings); c.draw(g, now + 1); }
+        wchar_t name[64]; swprintf(name, 64, L"shots\\win-%d-%d.png", state, coat);
+        canvas.bitmap.Save(name, &png);
+    }
+}
+
 int main() {
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token = 0;
@@ -230,6 +251,7 @@ int main() {
     eggTrailFollowsAndFades();
     focusTimerChecks();
     focusCompanionDrawsAndRests();
+    shots();
     // Cached fonts are intentionally never freed, so shutting GDI+ down here is safe.
     Gdiplus::GdiplusShutdown(token);
     if (failures) {
