@@ -3,6 +3,10 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <algorithm>
+#include <cmath>
+#include <map>
+#include <string>
+#include <utility>
 #include "Season.hpp"
 
 /// Colours and shared shapes of the icon bar, tooltips, key bubbles and right-click menu.
@@ -67,6 +71,96 @@ inline void fillRound(Gdiplus::Graphics& g, Color c, float x, float y, float w, 
     Gdiplus::SolidBrush b(c);
     g.FillPath(&b, &p);
 }
+
+/// Interface text the way Windows draws its own menus: ClearType, with every stroke on whole pixels.
+/// GDI+ text looks soft here because the shapes need a half-pixel offset, which spreads each stroke of
+/// the letters over two pixels. Sizes are in the units of the Graphics; `back` is the solid colour behind the text.
+class Text {
+public:
+    Text(Gdiplus::Graphics& g, float size, bool bold = false) : g(g) {
+        Gdiplus::Matrix transform;
+        g.GetTransform(&transform);
+        transform.GetElements(m);
+        scale = m[0] > 0.0f ? m[0] : 1.0f;
+        dc = CreateCompatibleDC(nullptr);
+        old = SelectObject(dc, font(std::max(1, (int)std::lround(size * scale)), bold));
+    }
+    ~Text() {
+        SelectObject(dc, old);
+        DeleteDC(dc);
+    }
+    Text(const Text&) = delete;
+    Text& operator=(const Text&) = delete;
+
+    Gdiplus::SizeF measure(const std::wstring& s) const {
+        SIZE size = {};
+        GetTextExtentPoint32W(dc, s.c_str(), (int)s.size(), &size);
+        return {size.cx / scale, size.cy / scale};
+    }
+
+    /// Centred vertically in `box`. One line, cut off with an ellipsis, unless `wrap` is set.
+    void draw(const std::wstring& s, Color ink, Color back, const Gdiplus::RectF& box,
+              Gdiplus::StringAlignment align = Gdiplus::StringAlignmentNear, bool wrap = false) const {
+        if (s.empty()) return;
+        const float left = m[4] + box.X * scale, top = m[5] + box.Y * scale, width = box.Width * scale, height = box.Height * scale;
+        const UINT flags = DT_NOPREFIX | (wrap ? DT_WORDBREAK : DT_SINGLELINE | DT_END_ELLIPSIS);
+        RECT needed = {0, 0, (LONG)std::ceil(width), 0};
+        const int count = (int)s.size();
+        DrawTextW(dc, s.c_str(), count, &needed, flags | DT_CALCRECT);
+        const LONG w = std::min(needed.right, (LONG)std::ceil(width)), h = needed.bottom;
+        if (w <= 0 || h <= 0) return;
+        const float spare = width - w;
+        const int x = (int)std::lround(left + (align == Gdiplus::StringAlignmentFar ? spare : align == Gdiplus::StringAlignmentCenter ? spare * 0.5f : 0.0f));
+        const int y = (int)std::lround(top + (height - h) * 0.5f);
+
+        const LONG pad = 2; // ClearType reaches slightly past the letters
+        BITMAPINFO info = {};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = w + pad * 2;
+        info.bmiHeader.biHeight = -h;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        void* bits = nullptr;
+        HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (!bitmap || !bits) return;
+        HGDIOBJ before = SelectObject(dc, bitmap);
+        RECT area = {0, 0, w + pad * 2, h}, line = {pad, 0, pad + w, h};
+        SetBkColor(dc, back.ToCOLORREF());
+        ExtTextOutW(dc, 0, 0, ETO_OPAQUE, &area, nullptr, 0, nullptr); // fills the area with the background
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, ink.ToCOLORREF());
+        DrawTextW(dc, s.c_str(), count, &line, flags);
+        GdiFlush();
+        for (LONG i = 0; i < area.right * h; ++i) ((BYTE*)bits)[i * 4 + 3] = 255; // GDI leaves the alpha at zero
+        {
+            Gdiplus::Bitmap image(area.right, h, area.right * 4, PixelFormat32bppPARGB, (BYTE*)bits);
+            const auto state = g.Save();
+            g.ResetTransform();
+            g.SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);
+            g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+            g.DrawImage(&image, Gdiplus::Rect(x - pad, y, area.right, h), 0, 0, area.right, h, Gdiplus::UnitPixel);
+            g.Restore(state);
+        }
+        SelectObject(dc, before);
+        DeleteObject(bitmap);
+    }
+
+private:
+    Gdiplus::Graphics& g;
+    Gdiplus::REAL m[6] = {};
+    float scale = 1.0f;
+    HDC dc;
+    HGDIOBJ old;
+
+    /// Kept for the life of the app; the interface only uses a handful of sizes.
+    static HFONT font(int pixels, bool bold) {
+        static std::map<std::pair<int, bool>, HFONT> fonts;
+        HFONT& f = fonts[{pixels, bold}];
+        if (!f) f = CreateFontW(-pixels, 0, 0, 0, bold ? FW_BOLD : FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Microsoft YaHei UI");
+        return f;
+    }
+};
 
 /// Snow lying along a top edge: smooth above, uneven drips below. `size` 1 suits the menu.
 inline void drawSnow(Gdiplus::Graphics& g, float x, float y, float w, float size, BYTE alpha = 255) {
