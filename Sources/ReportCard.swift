@@ -144,7 +144,7 @@ enum ReportCard {
     }
 
     private static func footer(_ ctx: CGContext, _ theme: UiTheme) {
-        text(ctx, "SachiCat 桌宠", 24, 474, 10.5, theme.subtext, bold: true)
+        text(ctx, "SachiCat", 24, 474, 10.5, theme.subtext, bold: true)
         text(ctx, "只统计次数，不记录按键内容", 376, 474, 10.5, theme.subtext, align: .right)
     }
 
