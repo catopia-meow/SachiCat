@@ -501,7 +501,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             physics.floatingKeycaps.append(FloatingKeycap(id: i, label: badge.0, position: CGPoint(x: badge.1, y: badge.2),
                                                           velocity: .zero, age: 0.3, rotation: 0))
         }
-        for (name, outfit) in [("christmas", Season.Outfit.santaHat), ("everyday", .none)] {
+        for (name, outfit) in [("christmas", Season.Outfit.santaHat), ("everyday", Season.Outfit.none)] {
             physics.outfit = outfit
             let theme = UiTheme.forOutfit(outfit), menu = delegate.buildMenu()
             let size = CGSize(width: 1000, height: 1020), scale: CGFloat = 2

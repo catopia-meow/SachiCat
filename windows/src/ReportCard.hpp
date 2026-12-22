@@ -153,7 +153,7 @@ inline void stat(Gdiplus::Graphics& g, const ui::Theme& theme, float x, const wc
 }
 
 inline void footer(Gdiplus::Graphics& g, const ui::Theme& theme) {
-    text(g, L"SachiCat 桌宠", 24, 474, 10.5f, theme.subtext, true);
+    text(g, L"SachiCat", 24, 474, 10.5f, theme.subtext, true);
     text(g, L"只统计次数，不记录按键内容", 376, 474, 10.5f, theme.subtext, false, Align::Right);
 }
 
