@@ -4,6 +4,7 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include "CatPhysics.hpp"
+#include "Outfits.hpp"
 
 namespace DopeyArt {
 enum Tile { Hood, Ear, Face, Eye, Shirt, Hand, Foot, SideBody, Tie };
@@ -74,6 +75,10 @@ inline void head(Gdiplus::Graphics& g, bool offended = false) {
     face(g,offended);
 }
 
+inline void hat(Gdiplus::Graphics& g, const CatPhysics& p) {
+    Outfits::wear(g, p, -31.0f, 1.15f);
+}
+
 inline void egg(Gdiplus::Graphics& g, float x, float y, float angle) {
     using namespace Gdiplus;
     auto state = g.Save();
@@ -98,6 +103,14 @@ inline void egg(Gdiplus::Graphics& g, float x, float y, float angle) {
     g.Restore(inset);
     tile(g, Hand, -42,26, 0.90f,0.90f);
     tile(g, Hand, 42,26, 0.90f,0.90f);
+    g.Restore(state);
+}
+
+inline void eggHat(Gdiplus::Graphics& g, float x, float y, const CatPhysics& p) {
+    const auto state = g.Save();
+    g.TranslateTransform(x, y);
+    g.RotateTransform(p.eggRoll * 57.2957795f);
+    Outfits::wear(g, p, -56.0f, 1.15f);
     g.Restore(state);
 }
 
@@ -175,6 +188,7 @@ inline void sleeping(Gdiplus::Graphics& g, const CatPhysics& p) {
     g.RotateTransform(pose.angle*57.2957795f);
     g.ScaleTransform(pose.scale.x,pose.scale.y);
     head(g);
+    hat(g,p);
     g.Restore(neck);
 }
 
@@ -210,6 +224,7 @@ inline void eating(Gdiplus::Graphics& g, const CatPhysics& p) {
     g.TranslateTransform(x,125+3*lift+2*chew*std::sin(phase*31));
     g.RotateTransform(3*lift-2*chew);
     head(g,p.guardingDango());
+    hat(g,p);
     g.Restore(facePose);
     auto skewer = g.Save();
     g.TranslateTransform(center.x,center.y);
@@ -278,6 +293,7 @@ inline void barrelReaction(Gdiplus::Graphics& g, const CatPhysics& p) {
     g.TranslateTransform(x,127+4*std::sin(raise*3.14159f)+5*flight*(1-settle));
     g.RotateTransform(4*flight*(1-settle));
     head(g);
+    hat(g,p);
     g.Restore(neck);
     const float out = CatPhysics::ease(flight);
     const float handSpread = 23+9*stance+33*std::sin(raise*3.14159f)+18*out*(1-settle);

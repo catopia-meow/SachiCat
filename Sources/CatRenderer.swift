@@ -145,6 +145,7 @@ enum CatRenderer {
         if coat == .dopeyCat && dragging {
             DopeyArt.eggTrail(ctx, CatPhysics.seatAnchor.x, 155, physics)
             DopeyArt.egg(ctx, CatPhysics.seatAnchor.x, 155, physics.eggRoll)
+            DopeyArt.eggHat(ctx, CatPhysics.seatAnchor.x, 155, physics)
             ctx.restoreGState()
             return
         }
@@ -177,7 +178,9 @@ enum CatRenderer {
             if physics.headphones > 0.015 {
                 ctx.scaleBy(x: 1.14, y: 1.10)
                 drawHeadphones(in: ctx, fit: physics.headphones, eye: settings.eyeTheme)
+                ctx.scaleBy(x: 1 / 1.14, y: 1 / 1.10)
             }
+            DopeyArt.hat(ctx, physics)
             ctx.restoreGState()
             if settings.deskMode == .arcade && physics.usingDesk {
                 drawArcade(in: ctx, physics: physics, theme: settings.activeKeyboardTheme)
@@ -252,6 +255,7 @@ enum CatRenderer {
             if physics.turn < 0.60 { drawHeadFeatures(in: ctx, center: headCenter, physics: physics, eyeTheme: eye, coat: coat) }
             drawTurningPaws(in: ctx, seatX: seatX, seatY: seatY, physics: physics, coat: coat)
         }
+        Outfits.wearOnHead(ctx, head: headCenter, physics)
     }
 
     static let controlsCanvasHeight: CGFloat = 352

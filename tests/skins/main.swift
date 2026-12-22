@@ -50,6 +50,8 @@ func frame(_ coat: CatCoatTheme,_ eye:EyeColorTheme,_ state:Int,_ legacy:Bool = 
   p.clickBowl(take: true)
   p.time = 0.77
   p.turn = 0.25
+ case 13:p.outfit = .santaHat
+ case 14:p.outfit = .santaHat;p.turn = 1
  default:break
  }
  let s=RenderSettings.shared;s.coatTheme=coat;s.eyeTheme=eye
@@ -177,3 +179,22 @@ for pose in 1...8 {
  for channel in 0..<4 {precondition(abs(Int(buffer[offset+channel])-Int(ginger[channel])) <= 2,"Orange-white rear head exposed in pose \(pose)")}
 }
 print("PASS: orange-white rear head remains orange through left/right, pitch and roll poses")
+
+precondition(!Season.isChristmas(month:11,day:30) && Season.isChristmas(month:12,day:1))
+precondition(Season.isChristmas(month:12,day:26) && !Season.isChristmas(month:12,day:27))
+func localDate(_ month: Int,_ day: Int,_ hour: Int)->Date {
+ Calendar(identifier:.gregorian).date(from:DateComponents(year:2026,month:month,day:day,hour:hour))!
+}
+precondition(Season.outfit(on:localDate(12,26,23)) == .santaHat && Season.outfit(on:localDate(12,27,0)) == .none)
+func redPixels(_ c: CGContext)->Int {
+ let p=pixels(c)
+ return stride(from:0,to:p.count,by:4).filter {p[$0] > 150 && p[$0+1] < 90 && p[$0+2] < 90 && p[$0+3] == 255}.count
+}
+for coat in CatCoatTheme.allCases {
+ let hat=frame(coat,.referenceHazel,13)
+ precondition(redPixels(frame(coat,.referenceHazel,0)) < 80,"Hat without an outfit: \(coat)")
+ precondition(redPixels(hat) > 1600,"Santa hat missing: \(coat)")
+ save(hat,"santa-\(coat).png")
+}
+save(frame(.orcaCat,.referenceHazel,14),"santa-rear.png")
+print("PASS: Santa hat dates and every coat wearing it")

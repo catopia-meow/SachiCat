@@ -10,6 +10,8 @@ This fork adds Orca Cat (虎鲸猫), a black-and-white tuxedo cat. It is in both
 
 The icon bar beneath the pet has five buttons: give a treat, sleep/wake (one button that turns into wake while the cat sleeps), listen to music, switch desk mode, and hide the controls. Hover over an icon to see its name; a short gold line marks a feature that is on. Double-click wake and the key and mouse bubble toggles are in the right-click menu. After hiding the controls, open the cat or tray menu to show them again.
 
+From December 1 to 26 each year (your computer's local time), the cat wears a Santa hat. Turn off 节日装扮 (holiday outfits) in the right-click menu to go without.
+
 Click the headphones icon to give Orca Cat headphones. It closes its eyes and nods along while audio plays on the default output device, and opens its eyes in silence. Click the headphones again or choose another enabled control to stop. Audio is processed locally in real time.
 
 Key labels on the keyboard appear only while a key is pressed and glowing, so the keyboard stays clean the rest of the time.

@@ -1,0 +1,87 @@
+import AppKit
+
+/// Seasonal clothes, drawn over the finished head. Keep in step with windows/src/Outfits.hpp.
+enum Outfits {
+    /// Whether a holiday outfit already takes this spot, so nothing else should be drawn there.
+    static func onHead(_ p: CatPhysics) -> Bool { p.outfit == .santaHat }
+    static func onNeck(_ p: CatPhysics) -> Bool { false }
+
+    private static let rgb = CGColorSpaceCreateDeviceRGB()
+    private static let felt = CGGradient(colorSpace: rgb, colorComponents: [
+        222/255, 62/255, 66/255, 1, 176/255, 30/255, 42/255, 1
+    ], locations: [0, 1], count: 2)!
+
+    /// Draws the hat with the middle of its brim at the origin. `side` is where the tip hangs:
+    /// 1 for the viewer's left, -1 for the right, in between while the cat turns around.
+    static func santaHat(_ ctx: CGContext, side: CGFloat, sway: CGFloat) {
+        let k = (1 + side) * 0.5
+        let upright = 15 * (1 - abs(side))
+        let tip = CGPoint(x: -29 * side + sway, y: -12 - upright)
+        // The outer edge climbs over the bend; the inner edge runs back under it. Turning swaps them.
+        let outer: [(CGFloat, CGFloat)] = [(18, 0), (18, -19), (4, -38), (-12, -34), (-22, -31.5), (-28, -23)]
+        let inner: [(CGFloat, CGFloat)] = [(18, 0), (18, -7), (16, -13), (16, -18), (19, -21), (24, -20)]
+        var right: [CGPoint] = [], left: [CGPoint] = []
+        for (o, i) in zip(outer, inner) {
+            right.append(CGPoint(x: o.0 * k + i.0 * (1 - k), y: o.1 * k + i.1 * (1 - k)))
+            left.append(CGPoint(x: -i.0 * k - o.0 * (1 - k), y: i.1 * k + o.1 * (1 - k)))
+        }
+
+        ctx.saveGState()
+        ctx.rotate(by: -6 * side * .pi / 180)
+        let cone = CGMutablePath()
+        cone.move(to: right[0])
+        cone.addCurve(to: right[3], control1: right[1], control2: right[2])
+        cone.addCurve(to: tip, control1: right[4], control2: right[5])
+        cone.addCurve(to: left[3], control1: left[5], control2: left[4])
+        cone.addCurve(to: left[0], control1: left[2], control2: left[1])
+        cone.closeSubpath()
+        ctx.saveGState()
+        ctx.addPath(cone)
+        ctx.clip()
+        ctx.drawLinearGradient(felt, start: CGPoint(x: 0, y: -38), end: CGPoint(x: 0, y: 4),
+                               options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        ctx.restoreGState()
+        ctx.setStrokeColor(red: 142/255, green: 22/255, blue: 34/255, alpha: 1)
+        ctx.setLineWidth(1.1)
+        ctx.setLineJoin(.round)
+        ctx.addPath(cone)
+        ctx.strokePath()
+
+        // Shadow first, then white wool, so the trim also reads on the pale coats.
+        for edge in [true, false] {
+            let grow: CGFloat = edge ? 0.9 : 0
+            if edge { ctx.setFillColor(red: 205/255, green: 201/255, blue: 199/255, alpha: 1) }
+            else { ctx.setFillColor(red: 252/255, green: 250/255, blue: 245/255, alpha: 1) }
+            for i in -4...4 {
+                let x = CGFloat(i) * 4.7, y = 0.19 * CGFloat(i * i)
+                let r: CGFloat = (i % 2 == 0 ? 5.6 : 5.0) + grow
+                ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
+            }
+            let r = 6.4 + grow
+            ctx.fillEllipse(in: CGRect(x: tip.x - r, y: tip.y + 3 - r, width: 2 * r, height: 2 * r))
+        }
+        ctx.restoreGState()
+    }
+
+    /// Call with the context origin at the head centre and the head tilt applied.
+    static func wear(_ ctx: CGContext, _ p: CatPhysics, crownY: CGFloat, scale: CGFloat, yawShift: CGFloat = 0) {
+        guard onHead(p) else { return }
+        ctx.saveGState()
+        ctx.translateBy(x: yawShift, y: crownY)
+        ctx.scaleBy(x: scale, y: scale)
+        santaHat(ctx, side: cos(p.turn * .pi), sway: 1.1 * sin(p.time * 1.7))
+        ctx.restoreGState()
+    }
+
+    /// The drawn cats: follows the crown as the head turns, nods and puffs up from behind.
+    static func wearOnHead(_ ctx: CGContext, head: CGPoint, _ p: CatPhysics) {
+        guard onHead(p) else { return }
+        let back = CatPhysics.ease((p.turn - 0.43) / 0.37)
+        let fullness = back * (0.44 + 0.56 * CatPhysics.ease(p.furPuff))
+        ctx.saveGState()
+        ctx.translateBy(x: head.x, y: head.y)
+        ctx.rotate(by: p.headTilt.value)
+        wear(ctx, p, crownY: -28 + p.headPitch.value * 2 - 6 * fullness, scale: 1, yawShift: p.headYaw.value * 4)
+        ctx.restoreGState()
+    }
+}
