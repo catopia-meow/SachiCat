@@ -16,6 +16,13 @@ if let idx = CommandLine.arguments.firstIndex(of: "--render-siamese-preview"),
     exit(0)
 }
 
+// Icon bar, bubbles and menu in both looks, to compare with the Windows version
+if let idx = CommandLine.arguments.firstIndex(of: "--render-ui"),
+   idx + 1 < CommandLine.arguments.count {
+    AppDelegate.renderInterface(to: CommandLine.arguments[idx + 1])
+    exit(0)
+}
+
 // Support headless Live-style animated frame sequence export (for GIF & MP4 generation)
 if let idx = CommandLine.arguments.firstIndex(of: "--render-demos"),
    idx + 1 < CommandLine.arguments.count {

@@ -62,6 +62,15 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent SachiCat.app SachiCat-macOS-universal.zip
           ls -lh SachiCat-macOS-universal.zip
 
+      - name: Draw the icon bar and menu
+        run: mkdir ui && SachiCat.app/Contents/MacOS/SachiCat --render-ui ui && ls -lh ui
+
+      - name: Upload interface pictures
+        uses: actions/upload-artifact@v4
+        with:
+          name: SachiCat-macOS-interface
+          path: ui
+
       - name: Upload macOS universal app artifact
         uses: actions/upload-artifact@v4
         with:
