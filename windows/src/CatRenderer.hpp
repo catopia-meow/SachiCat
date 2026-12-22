@@ -13,6 +13,7 @@
 #include "DopeyCat.hpp"
 #include "Outfits.hpp"
 #include "ProgressArt.hpp"
+#include "UiTheme.hpp"
 #include "../../shared/CoatPatterns.hpp"
 
 enum class CatHitZone {
@@ -77,46 +78,33 @@ public:
                              PetControl hover = PetControl::None, PetControl held = PetControl::None,
                              bool showTip = false) {
         using namespace Gdiplus;
-        const auto colors = keyboardColors(settings.activeKeyboardTheme());
-        GraphicsPath shell;
-        addRoundedRect(shell, controlBarLeft, controlTop - 3.0f, controlBarRight - controlBarLeft, controlHeight + 7.0f, 6.0f);
-        SolidBrush deck(colors.base);
-        g.FillPath(&deck, &shell);
+        const ui::Theme& theme = ui::themeFor(physics.outfit);
+        const float shellTop = controlTop - 4.0f, shellWidth = controlBarRight - controlBarLeft;
+        ui::fillRound(g, theme.panelEdge, controlBarLeft, shellTop + 2.0f, shellWidth, controlHeight + 8.0f, 9.0f);
+        ui::fillRound(g, theme.panel, controlBarLeft, shellTop, shellWidth, controlHeight + 8.0f, 9.0f);
 
-        const Color gold = eyePrimary(settings.eyeTheme);
-        const Color ink = settings.activeKeyboardTheme() == KeyboardTheme::MidnightHacker ? rgb(0xF0EEE8) : rgb(0x28262B);
         const ControlButton* described = nullptr;
         for (const auto& button : controlButtons) {
             const PetControl control = resolveControl(button.control, physics);
-            bool enabled = controlEnabled(control, physics);
-            bool active = control == PetControl::Music ? physics.listening() : controlActive(control, settings);
-            bool pressing = enabled && hover == button.control && held == button.control;
-            float top = controlTop + (pressing ? 1.5f : 0.0f);
-            // Every key keeps the same cap colour; an "on" state is a short gold bar under the icon,
-            // so the bar no longer reads as a patchwork of gold, white and grey blocks.
-            Color fill = colors.cap;
-            if (!enabled) fill = blendColor(fill, colors.deck, 0.31f);
-            if (enabled && hover == button.control) fill = blendColor(fill, gold, 0.22f);
-            if (pressing) fill = blendColor(fill, colors.base, 0.10f);
-
-            GraphicsPath key;
-            addRoundedRect(key, button.x, top, button.width, controlHeight - 1.5f, 4.0f);
-            SolidBrush cap(fill);
-            g.FillPath(&cap, &key);
-            Pen rim(colors.border, 0.65f);
-            g.DrawPath(&rim, &key);
-            if (active) {
-                GraphicsPath bar;
-                addRoundedRect(bar, button.x + 6.0f, top + controlHeight - 5.2f, button.width - 12.0f, 2.0f, 1.0f);
-                SolidBrush lit(gold);
-                g.FillPath(&lit, &bar);
-            }
+            const bool enabled = controlEnabled(control, physics);
+            const bool active = control == PetControl::Music ? physics.listening() : controlActive(control, settings);
+            const bool pressing = enabled && hover == button.control && held == button.control;
+            const float top = controlTop + (pressing ? 1.5f : 0.0f), height = controlHeight - 2.0f;
+            // Every key keeps the same milk-white cap; an "on" state is a short bar under the icon.
+            Color face = enabled ? theme.cap : ui::mix(theme.cap, theme.panel, 0.42f);
+            if (enabled && hover == button.control) face = ui::mix(face, theme.accent, 0.34f);
+            if (!pressing)
+                ui::fillRound(g, enabled ? theme.capEdge : ui::mix(theme.capEdge, theme.panel, 0.5f),
+                              button.x, top + 2.0f, button.width, height, 6.0f);
+            ui::fillRound(g, face, button.x, top, button.width, height, 6.0f);
+            if (active) ui::fillRound(g, theme.lit, button.x + 6.0f, top + height - 3.4f, button.width - 12.0f, 2.0f, 1.0f);
             auto state = g.Save();
-            g.TranslateTransform(button.x + button.width * 0.5f, top + (controlHeight - 1.5f) * 0.5f - (active ? 1.0f : 0.0f));
-            drawControlSymbol(g, control, enabled ? ink : blendColor(ink, fill, 0.57f), settings.deskMode());
+            g.TranslateTransform(button.x + button.width * 0.5f, top + height * 0.5f - (active ? 1.2f : 0.0f));
+            drawControlSymbol(g, control, enabled ? theme.capInk : ui::mix(theme.capInk, face, 0.5f), settings.deskMode());
             g.Restore(state);
             if (showTip && button.control == hover) described = &button;
         }
+        if (theme.christmas) ui::drawSnow(g, controlBarLeft - 1.5f, shellTop - 3.5f, shellWidth + 3.0f, 0.5f);
         if (described) {
             const Font& label = cachedFont(L"Microsoft YaHei UI", 10.2f, FontStyleRegular);
             const PetControl describedControl = resolveControl(described->control, physics);
@@ -125,13 +113,10 @@ public:
                 : (controlLabel(describedControl) ? controlLabel(describedControl) : described->label);
             RectF measured;
             g.MeasureString(tipLabel, -1, &label, PointF(0, 0), &measured);
-            float width = measured.Width + 10.0f;
-            float left = described->x + described->width * 0.5f - width * 0.5f;
-            RectF bounds(left, controlTop - 26.0f, width, 20.0f);
-            GraphicsPath tip;
-            addRoundedRect(tip, bounds.X, bounds.Y, bounds.Width, bounds.Height, 5.0f);
-            g.FillPath(&deck, &tip);
-            SolidBrush text(rgb(0xFAF5E8));
+            const float width = measured.Width + 12.0f;
+            const RectF bounds(described->x + (described->width - width) * 0.5f, controlTop - 31.0f, width, 21.0f);
+            ui::fillRound(g, theme.tip, bounds.X, bounds.Y, bounds.Width, bounds.Height, 6.5f);
+            SolidBrush text(theme.tipText);
             StringFormat centered;
             centered.SetAlignment(StringAlignmentCenter);
             centered.SetLineAlignment(StringAlignmentCenter);
@@ -293,7 +278,7 @@ public:
                 drawHeadphones(g, physics.headphones(), 0, settings.eyeTheme);
                 g.ScaleTransform(1.0f / 1.14f, 1.0f / 1.10f);
             }
-            DopeyArt::hat(g, physics);
+            DopeyArt::outfit(g, physics);
             g.Restore(state);
             if (settings.arcadeMode && physics.usingDesk()) drawArcade(g, physics, settings.activeKeyboardTheme());
             const bool stylus = settings.tabletMode && physics.usingDesk() && !physics.doingDopeyGesture();
@@ -328,12 +313,17 @@ private:
                 drawHindFoot(g, seatX, seatY, physics, settings.coatTheme);
             }
             drawHeadFeatures(g, headCenter, physics, settings.eyeTheme, settings.coatTheme);
+            // Paws hang out from under a scarf, but a raised paw passes in front of it.
+            const bool pawRaised = physics.washLift() > 0.0f || physics.idlePose().arms > 0.0f || physics.idlePose().swat > 0.0f;
+            if (pawRaised) Outfits::wearOnNeck(g, headCenter, physics);
             if (settings.arcadeMode && physics.usingDesk()) drawArcade(g, physics, settings.activeKeyboardTheme());
             bool holdingStylus = settings.tabletMode && physics.usingDesk();
             if (holdingStylus) drawStylus(g, physics);
             drawFrontPaws(g, seatX, seatY, breath, physics, settings.coatTheme, holdingStylus);
+            if (!pawRaised) Outfits::wearOnNeck(g, headCenter, physics);
         } else {
             if (turn < 0.60f) drawHeadFeatures(g, headCenter, physics, settings.eyeTheme, settings.coatTheme);
+            Outfits::wearOnNeck(g, headCenter, physics);
             drawTurningPaws(g, seatX, seatY, step, turn, settings.coatTheme, physics);
         }
         Outfits::wearOnHead(g, headCenter, physics);
@@ -385,6 +375,8 @@ private:
         }
     }
 
+public:
+    /// Icons of the bar, also used on the menu's big buttons. Drawn about 15 units wide, centred on the origin.
     static void drawControlSymbol(Gdiplus::Graphics& g, PetControl control, Gdiplus::Color color, DeskMode mode) {
         using namespace Gdiplus;
         Pen pen(color, 1.25f);
@@ -491,6 +483,7 @@ private:
         }
     }
 
+private:
     static Gdiplus::Color catBlack(BYTE a = 255)      { return Gdiplus::Color(a, 22, 22, 24); }
     static Gdiplus::Color contourMint(BYTE a = 194)   { return Gdiplus::Color(a, 209, 235, 227); }
     static Gdiplus::Color whiskerWhite(BYTE a = 174)  { return Gdiplus::Color(a, 224, 230, 235); }
@@ -557,6 +550,7 @@ private:
         }
     }
 
+public:
     static Gdiplus::Color eyePrimary(EyeColorTheme t, BYTE a = 255) {
         switch (t) {
             case EyeColorTheme::NeonChartreuse: return Gdiplus::Color(a, 201, 242, 64);
@@ -569,6 +563,7 @@ private:
         return Gdiplus::Color(a, 201, 242, 64);
     }
 
+private:
     static Gdiplus::Color blendColor(Gdiplus::Color a, Gdiplus::Color b, float t) {
         t = std::clamp(t, 0.0f, 1.0f);
         auto lerp = [t](BYTE x, BYTE y) -> BYTE { return (BYTE)std::clamp((int)(x + (y - x) * t + 0.5f), 0, 255); };
@@ -1238,8 +1233,42 @@ private:
         drawEye3D(g, true, yawRad, pitchRad, physics, eyeTheme, coat);
         drawEye3D(g, false, yawRad, pitchRad, physics, eyeTheme, coat);
         if (yawRad < 1.12f) drawWhiskers3D(g, yawRad, pitchRad, physics, coat);
+        drawMouth(g, yawRad, pitchRad, physics);
         if (physics.headphones() > 0.015f) drawHeadphones(g, physics.headphones(), yawRad, eyeTheme);
         g.Restore(st);
+    }
+
+    /// The mouth only shows while yawning, and the tongue while washing.
+    static void drawMouth(Gdiplus::Graphics& g, float yaw, float pitch, const CatPhysics& physics) {
+        using namespace Gdiplus;
+        const IdlePose& pose = physics.idlePose();
+        SolidBrush tongue(rgb(0xE8818B));
+        if (pose.mouth > 0.03f) {
+            const Pt top = projectHead3D(0.0f, 16.5f, 31.0f, yaw, pitch);
+            const float w = 6.0f + 9.0f * pose.mouth, h = 19.0f * pose.mouth;
+            GraphicsPath mouth;
+            mouth.AddBezier(top.x - w * 0.5f, top.y + 1.0f, top.x - w * 0.3f, top.y - 1.5f,
+                            top.x + w * 0.3f, top.y - 1.5f, top.x + w * 0.5f, top.y + 1.0f);
+            mouth.AddBezier(top.x + w * 0.5f, top.y + 1.0f, top.x + w * 0.62f, top.y + h * 1.32f,
+                            top.x - w * 0.62f, top.y + h * 1.32f, top.x - w * 0.5f, top.y + 1.0f);
+            mouth.CloseFigure();
+            SolidBrush inside(rgb(0x7A2632));
+            g.FillPath(&inside, &mouth);
+            const auto state = g.Save();
+            g.SetClip(&mouth, CombineModeIntersect);
+            g.FillEllipse(&tongue, top.x - w * 0.36f, top.y + h * 0.52f, w * 0.72f, h * 0.8f);
+            SolidBrush tooth(rgb(0xFFFDF6));
+            for (float side : {-1.0f, 1.0f}) {
+                const PointF fang[] = {{top.x + side * w * 0.42f, top.y - 1.0f}, {top.x + side * w * 0.16f, top.y - 1.0f},
+                                       {top.x + side * w * 0.29f, top.y + 4.6f * pose.mouth}};
+                g.FillPolygon(&tooth, fang, 3);
+            }
+            g.Restore(state);
+        }
+        if (pose.tongue > 0.03f) {
+            const Pt at = projectHead3D(1.0f, 21.0f, 31.0f, yaw, pitch);
+            g.FillEllipse(&tongue, at.x - 3.4f, at.y - 1.5f, 6.8f, 3.0f + 7.0f * pose.tongue);
+        }
     }
 
     static void drawHeadphones(Gdiplus::Graphics& g, float fit, float yaw, EyeColorTheme eyes) {
@@ -1322,7 +1351,8 @@ private:
         g.ScaleTransform(foreX, foreY);
 
         bool angry = physics.angry();
-        float relaxed = angry ? 0.0f : std::max({physics.sleepiness, physics.washLift(), physics.musicEyes()});
+        float relaxed = angry ? 0.0f : std::max({physics.sleepiness, physics.washLift(), physics.musicEyes(),
+                                                    physics.idlePose().eyes});
         if (relaxed > 0.68f) {
             GraphicsPath lid;
             addQuadBezier(lid, {-9.5f, 2.0f}, {0.0f, 8.4f}, {9.5f, 2.0f});
@@ -1633,7 +1663,7 @@ private:
         if (physics.usingDesk() && lDist < 6.0f && !physics.leftPawOnMouse && !physics.leftPawTyping) {
             drawIdleFrontLeg(g, { seatX - 18.0f, seatY - 30.0f }, { seatX - 16.0f, seatY + 12.0f }, true, coat);
         } else {
-            Pt mid = { (leftShoulder.x + lPos.x) * 0.5f - (physics.leftPawOnMouse ? 8.0f : 4.0f),
+            Pt mid = { (leftShoulder.x + lPos.x) * 0.5f - (physics.leftPawOnMouse ? 8.0f : 4.0f) - 22.0f * physics.idlePose().arms,
                        (leftShoulder.y + lPos.y) * 0.5f - 6.0f };
             drawLimb(g, leftShoulder, mid, lPos, 19.0f, 13.5f, Limb::LeftForeleg, 0.78f, coat, chestFur);
         }
@@ -1642,7 +1672,7 @@ private:
             drawIdleFrontLeg(g, { seatX + 18.0f, seatY - 30.0f }, { seatX + 16.0f, seatY + 12.0f }, false, coat);
         } else {
             float lift = physics.washLift();
-            Pt mid = { (rightShoulder.x + rPos.x) * 0.5f + 4.0f + 31.0f * lift,
+            Pt mid = { (rightShoulder.x + rPos.x) * 0.5f + 4.0f + 31.0f * lift + 22.0f * physics.idlePose().arms,
                        (rightShoulder.y + rPos.y) * 0.5f - 6.0f + 10.0f * lift };
             drawLimb(g, rightShoulder, mid, rPos, 19.0f, 13.5f, Limb::RightForeleg, 0.78f, coat, chestFur);
         }
@@ -1880,6 +1910,7 @@ private:
         sf.SetAlignment(StringAlignmentCenter);
         sf.SetLineAlignment(StringAlignmentCenter);
 
+        const ui::Theme& theme = ui::themeFor(physics.outfit);
         for (const auto& b : physics.floatingKeycaps) {
             if (b.mouse ? !settings.showMouseBadges : !settings.showKeyBadges) continue;
             float prog = b.age / b.lifetime;
@@ -1904,21 +1935,22 @@ private:
             g.RotateTransform(b.rotation * RadToDeg);
             g.ScaleTransform(scale, scale);
 
-            GraphicsPath basePath;
-            addRoundedRect(basePath, -w * 0.5f, -h * 0.5f + 2.5f, w, h, 5.5f);
-            SolidBrush baseBrush(Color((BYTE)(alphaF * 242), 38, 38, 43));
-            g.FillPath(&baseBrush, &basePath);
-
+            const ui::Keycap cap = ui::bubbleFor(theme, b.label.empty() ? L' ' : b.label[0]);
+            const auto faded = [a](Color c) { return Color(a, c.GetR(), c.GetG(), c.GetB()); };
+            ui::fillRound(g, faded(cap.edge), -w * 0.5f, -h * 0.5f + 2.6f, w, h, 6.2f);
             GraphicsPath facePath;
-            addRoundedRect(facePath, -w * 0.5f, -h * 0.5f, w, h, 5.2f);
-            SolidBrush faceBrush(Color(a, 249, 248, 243));
-            Pen facePen(Color(a, 41, 41, 46), 1.45f);
+            addRoundedRect(facePath, -w * 0.5f, -h * 0.5f, w, h, 6.0f);
+            SolidBrush faceBrush(faded(cap.face));
             g.FillPath(&faceBrush, &facePath);
+            // The thin rim keeps a white cap readable over a white document.
+            Pen facePen(faded(cap.edge), 1.0f);
             g.DrawPath(&facePen, &facePath);
+            if (theme.christmas) ui::drawSnow(g, -w * 0.5f - 1.2f, -h * 0.5f - 3.6f, w + 2.4f, 0.42f, a);
 
             const Font& font = cachedFont(L"Segoe UI", len <= 1 ? 11.0f : 9.2f, FontStyleBold);
-            SolidBrush txtBrush(Color(a, 31, 31, 36));
-            g.DrawString(b.label.c_str(), -1, &font, RectF(-w * 0.5f, -h * 0.5f, w, h), &sf, &txtBrush);
+            SolidBrush txtBrush(faded(cap.ink));
+            const float drop = theme.christmas ? 1.6f : 0.0f;
+            g.DrawString(b.label.c_str(), -1, &font, RectF(-w * 0.5f, -h * 0.5f + drop, w, h), &sf, &txtBrush);
 
             g.Restore(st);
         }

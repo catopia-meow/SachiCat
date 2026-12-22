@@ -185,13 +185,14 @@ inline void icon(Gdiplus::Graphics& g, Accessory item) {
 }
 
 /// Paw print for achievements without a reward.
-inline void paw(Gdiplus::Graphics& g, unsigned int hex) {
-    Gdiplus::SolidBrush brush(rgb(hex));
+inline void paw(Gdiplus::Graphics& g, Gdiplus::Color color) {
+    Gdiplus::SolidBrush brush(color);
     g.FillEllipse(&brush, -5.0f, -0.5f, 10.0f, 8.0f);
-    dot(g, hex, -6.2f, -2.6f, 2.1f);
-    dot(g, hex, -2.3f, -5.8f, 2.3f);
-    dot(g, hex, 2.3f, -5.8f, 2.3f);
-    dot(g, hex, 6.2f, -2.6f, 2.1f);
+    const auto toe = [&](float x, float y, float radius) { g.FillEllipse(&brush, x - radius, y - radius, radius * 2, radius * 2); };
+    toe(-6.2f, -2.6f, 2.1f);
+    toe(-2.3f, -5.8f, 2.3f);
+    toe(2.3f, -5.8f, 2.3f);
+    toe(6.2f, -2.6f, 2.1f);
 }
 
 } // namespace ProgressArt

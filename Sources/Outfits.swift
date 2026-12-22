@@ -4,11 +4,11 @@ import AppKit
 enum Outfits {
     /// Whether a holiday outfit already takes this spot, so nothing else should be drawn there.
     static func onHead(_ p: CatPhysics) -> Bool { p.outfit == .santaHat }
-    static func onNeck(_ p: CatPhysics) -> Bool { false }
+    static func onNeck(_ p: CatPhysics) -> Bool { p.outfit == .redScarf }
 
     private static let rgb = CGColorSpaceCreateDeviceRGB()
     private static let felt = CGGradient(colorSpace: rgb, colorComponents: [
-        222/255, 62/255, 66/255, 1, 176/255, 30/255, 42/255, 1
+        222 / 255.0, 62 / 255.0, 66 / 255.0, 1, 176 / 255.0, 30 / 255.0, 42 / 255.0, 1
     ], locations: [0, 1], count: 2)!
 
     /// Draws the hat with the middle of its brim at the origin. `side` is where the tip hangs:
@@ -60,6 +60,81 @@ enum Outfits {
             let r = 6.4 + grow
             ctx.fillEllipse(in: CGRect(x: tip.x - r, y: tip.y + 3 - r, width: 2 * r, height: 2 * r))
         }
+        ctx.restoreGState()
+    }
+
+    /// Draws a scarf hanging in a curve from (-halfWidth, 0) to (halfWidth, 0), with one end in front.
+    /// `front` fades that end and the knot out as the cat turns its back.
+    static func redScarf(_ ctx: CGContext, halfWidth: CGFloat, dip: CGFloat, front: CGFloat, sway: CGFloat) {
+        let dark = CGColor(colorSpace: rgb, components: [150 / 255.0, 20 / 255.0, 32 / 255.0, 1])!
+        let red = CGColor(colorSpace: rgb, components: [212 / 255.0, 42 / 255.0, 48 / 255.0, 1])!
+        let gold = CGColor(colorSpace: rgb, components: [244 / 255.0, 196 / 255.0, 92 / 255.0, 1])!
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        let knotX = -halfWidth * 0.42, knotY = dip * 0.66
+        if front > 0.05 {
+            ctx.saveGState()
+            ctx.translateBy(x: knotX, y: knotY)
+            ctx.rotate(by: (7 + sway * 2) * .pi / 180)
+            ctx.scaleBy(x: front, y: 1)
+            ctx.setStrokeColor(red)
+            ctx.setLineWidth(2.2)
+            for x: CGFloat in [-6.4, -2.2, 2.2, 6.4] {
+                ctx.move(to: CGPoint(x: x, y: 31))
+                ctx.addLine(to: CGPoint(x: x * 1.06, y: 36))
+            }
+            ctx.strokePath()
+            let end = CGMutablePath()
+            end.addLines(between: [CGPoint(x: -6, y: 0), CGPoint(x: 6, y: 0), CGPoint(x: 8, y: 31), CGPoint(x: -8, y: 31)])
+            end.closeSubpath()
+            ctx.setFillColor(red)
+            ctx.addPath(end)
+            ctx.fillPath()
+            ctx.setStrokeColor(dark)
+            ctx.setLineWidth(1.2)
+            ctx.addPath(end)
+            ctx.strokePath()
+            ctx.setFillColor(gold)
+            ctx.addLines(between: [CGPoint(x: -7.2, y: 22), CGPoint(x: 7.2, y: 22), CGPoint(x: 7.5, y: 26), CGPoint(x: -7.5, y: 26)])
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
+        func band(_ color: CGColor, _ width: CGFloat, inset: CGFloat, lower: CGFloat) {
+            ctx.setStrokeColor(color)
+            ctx.setLineWidth(width)
+            ctx.move(to: CGPoint(x: -halfWidth + inset, y: lower))
+            ctx.addCurve(to: CGPoint(x: halfWidth - inset, y: lower),
+                         control1: CGPoint(x: -halfWidth * 0.55, y: dip * 1.3 + lower),
+                         control2: CGPoint(x: halfWidth * 0.55, y: dip * 1.3 + lower))
+            ctx.strokePath()
+        }
+        band(dark, 14.4, inset: 0, lower: 0)
+        band(red, 12.2, inset: 0, lower: 0)
+        band(dark, 1.1, inset: 3, lower: 1)
+        if front > 0.05 {
+            let w = 15 * front
+            let knot = CGRect(x: knotX - w * 0.5, y: knotY - 7.5, width: w, height: 15)
+            ctx.setFillColor(red)
+            ctx.fillEllipse(in: knot)
+            ctx.setStrokeColor(dark)
+            ctx.setLineWidth(1.2)
+            ctx.strokeEllipse(in: knot)
+        }
+        ctx.restoreGState()
+    }
+
+    /// The drawn cats: wraps the neck under the chin.
+    static func wearOnNeck(_ ctx: CGContext, head: CGPoint, _ p: CatPhysics) {
+        guard onNeck(p) else { return }
+        let profile = sin(p.turn * .pi)
+        let back = CatPhysics.ease((p.turn - 0.43) / 0.37)
+        let fullness = back * (0.44 + 0.56 * CatPhysics.ease(p.furPuff))
+        ctx.saveGState()
+        ctx.translateBy(x: head.x - profile * 6, y: head.y + 36)
+        ctx.rotate(by: p.headTilt.value * 0.5 + p.bodyTilt.value * 0.5)
+        redScarf(ctx, halfWidth: 41 + 7 * fullness - 6 * profile, dip: 13 - 6 * back,
+                 front: 1 - CatPhysics.ease(p.turn / 0.45), sway: sin(p.time * 1.7))
         ctx.restoreGState()
     }
 

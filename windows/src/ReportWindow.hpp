@@ -41,16 +41,17 @@ public:
         g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
         g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
-        g.Clear(rgb(0x101012));
+        const ui::Theme& theme = ui::themeFor(source_.cat->outfit);
+        g.Clear(theme.panelEdge);
         for (const Button& button : Buttons) {
             if (!visible(button.id)) continue;
             const bool selected = selectedTab() == button.id, hot = hovered_ == button.id;
             const bool enabled = canUse(button.id);
-            rounded(g, button.x, button.y, button.w, button.h, 10, rgb(selected ? Accent : (hot && enabled ? Line : Raised)));
+            rounded(g, button.x, button.y, button.w, button.h, 10, selected ? theme.accent : (hot && enabled ? theme.line : theme.raised));
             text(g, label(button.id), button.x + button.w * 0.5f, button.y + button.h * 0.5f - 9.5f, 13,
-                 selected ? Panel : (enabled ? Ink : 0x62615D), selected, Align::Center);
+                 selected ? theme.panel : (enabled ? theme.text : ui::mix(theme.panel, theme.subtext, 0.5f)), selected, Align::Center);
         }
-        rounded(g, CardX, CardY, ReportCard::Width, ReportCard::Height, 16, rgb(Panel));
+        rounded(g, CardX, CardY, ReportCard::Width, ReportCard::Height, 16, theme.panel);
         const auto state = g.Save();
         g.TranslateTransform(CardX, CardY);
         ReportCard::draw(g, *source_.tracker, *source_.settings, *source_.cat, page_, back_, hoveredBar_);
@@ -166,7 +167,7 @@ private:
         auto image = std::make_unique<Bitmap>((INT)(ReportCard::Width * ExportScale), (INT)(ReportCard::Height * ExportScale),
                                               PixelFormat32bppARGB);
         Graphics g(image.get());
-        g.Clear(ReportCard::rgb(ReportCard::Panel));
+        g.Clear(ui::themeFor(source_.cat->outfit).panel);
         g.ScaleTransform(ExportScale, ExportScale);
         ReportCard::draw(g, *source_.tracker, *source_.settings, *source_.cat, page_, back_);
         return image;

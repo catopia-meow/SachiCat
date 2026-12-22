@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import QuartzCore
 
 private let captureGreen = NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
 
@@ -42,9 +43,13 @@ final class CatCanvasView: NSView {
     var onWake: (() -> Void)?
     var onBowlTaken: (() -> Void)?
     var notice: (item: ProgressTracker.Notice, age: CGFloat)? // an unlock shown above the cat
+    var drawOverlay: ((CGContext) -> Void)?
 
     private var lastHoverCanvasPt: CGPoint?
-    private var hover: PetAction?
+    private var hover: PetAction? {
+        didSet { if hover != oldValue { hoverSince = CACurrentMediaTime() } }
+    }
+    private var hoverSince: CFTimeInterval = 0 // the tooltip appears after a short rest on a button
     private var held: PetAction?
     private var press: Press?
     private var previousClick: ClickTarget?
@@ -78,9 +83,14 @@ final class CatCanvasView: NSView {
         let showPill = InputEngine.shared.status == .needsPermission
         CatRenderer.draw(in: ctx, physics: physics, showPermissionPill: showPill, dragging: isDragging)
         if settings.showControls && !(settings.coatTheme == .dopeyCat && isDragging) {
-            CatRenderer.drawControls(in: ctx, physics: physics, mode: settings.deskMode, hover: hover, held: held)
+            CatRenderer.drawControls(in: ctx, physics: physics, mode: settings.deskMode, hover: hover, held: held,
+                                     showTip: held == nil && CACurrentMediaTime() - hoverSince > 0.46)
         }
-        if let notice { ReportCard.notice(ctx, notice.item, age: notice.age) }
+        if let notice {
+            ReportCard.notice(ctx, notice.item, age: notice.age, theme: UiTheme.forOutfit(physics.outfit))
+        } else if !(settings.coatTheme == .dopeyCat && isDragging) {
+            drawOverlay?(ctx)
+        }
 
         ctx.restoreGState()
     }
@@ -121,7 +131,6 @@ final class CatCanvasView: NSView {
         guard let pt = canvasPoint(fromScreenPoint: screenPt) else {
             lastHoverCanvasPt = nil
             hover = nil
-            toolTip = nil
             physics.overControl = false
             physics.setBellyHovered(false)
             if !win.ignoresMouseEvents {
@@ -136,12 +145,8 @@ final class CatCanvasView: NSView {
         let optionHeld = NSEvent.modifierFlags.contains(.option)
         let unlocked = !settings.fullClickThrough || optionHeld
         if case let .control(action) = zone, unlocked {
-            if hover != action {
-                toolTip = action == .mode ? "\(settings.deskMode.title) · 点击切换" : action.title
-            }
             hover = action
         } else {
-            if hover != nil { toolTip = nil }
             hover = nil
         }
         if case .tabletKey = zone {

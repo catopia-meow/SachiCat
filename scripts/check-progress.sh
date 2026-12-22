@@ -7,7 +7,7 @@ trap 'rm -rf "$CHECK_DIR"' EXIT
 OUTPUT="${1:-$CHECK_DIR}"
 mkdir -p "$OUTPUT"
 SOURCES=()
-for name in KeyMap InputEngine Season Progress CatPhysics Outfits ProgressArt CatRenderer DopeyArt CoatPatterns ReportCard ReportWindow; do
+for name in KeyMap InputEngine Season IdleMotion Progress CatPhysics Outfits ProgressArt UiTheme CatRenderer DopeyArt CoatPatterns ReportCard ReportWindow; do
     SOURCES+=("$ROOT/Sources/$name.swift")
 done
 swiftc -swift-version 5 -module-cache-path "$CHECK_DIR/cache" "${SOURCES[@]}" "$ROOT/tests/progress/main.swift" -o "$CHECK_DIR/check" \
