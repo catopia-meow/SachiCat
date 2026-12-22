@@ -241,14 +241,14 @@ final class CatMenu {
     private final class PanelView: NSView {
         weak var owner: CatMenu?
         let level: Int
-        var layout: MenuPanelLayout
+        var content: MenuPanelLayout
         var hover: Int?
         var pressed: Int?
 
-        init(owner: CatMenu, level: Int, layout: MenuPanelLayout) {
+        init(owner: CatMenu, level: Int, content: MenuPanelLayout) {
             self.owner = owner
             self.level = level
-            self.layout = layout
+            self.content = content
             super.init(frame: .zero)
             addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
         }
@@ -264,13 +264,13 @@ final class CatMenu {
             ctx.saveGState()
             ctx.scaleBy(x: owner.scale, y: owner.scale)
             ctx.translateBy(x: margin, y: margin)
-            layout.draw(in: ctx, hover: hover, pressed: pressed, openSub: level == 0 ? owner.openSub : nil)
+            content.draw(in: ctx, hover: hover, pressed: pressed, openSub: level == 0 ? owner.openSub : nil)
             ctx.restoreGState()
         }
 
         private func index(_ event: NSEvent) -> Int? {
             let p = convert(event.locationInWindow, from: nil), scale = owner?.scale ?? 1
-            return layout.hit(CGPoint(x: p.x / scale - MenuPanelLayout.margin, y: p.y / scale - MenuPanelLayout.margin))
+            return content.hit(CGPoint(x: p.x / scale - MenuPanelLayout.margin, y: p.y / scale - MenuPanelLayout.margin))
         }
 
         override func mouseMoved(with event: NSEvent) { setHover(index(event)) }
@@ -331,8 +331,8 @@ final class CatMenu {
         menu = build()
         let look = theme()
         let layout = MenuPanelLayout(menu: menu, main: true, theme: look)
-        mainView = PanelView(owner: self, level: 0, layout: layout)
-        subView = PanelView(owner: self, level: 1, layout: MenuPanelLayout(menu: NSMenu(), main: false, theme: look))
+        mainView = PanelView(owner: self, level: 0, content: layout)
+        subView = PanelView(owner: self, level: 1, content: MenuPanelLayout(menu: NSMenu(), main: false, theme: look))
         mainPanel.contentView = mainView
         subPanel.contentView = subView
 
@@ -379,20 +379,20 @@ final class CatMenu {
     private func place(_ level: Int) {
         let view: PanelView = level == 0 ? mainView : subView, panel = level == 0 ? mainPanel : subPanel
         let margin = MenuPanelLayout.margin * scale, corner = topLeft[level]
-        let size = CGSize(width: view.layout.size.width * scale + margin * 2, height: view.layout.size.height * scale + margin * 2)
+        let size = CGSize(width: view.content.size.width * scale + margin * 2, height: view.content.size.height * scale + margin * 2)
         panel.setFrame(CGRect(x: corner.x - margin, y: corner.y + margin - size.height, width: size.width, height: size.height), display: true)
         view.needsDisplay = true
     }
 
     private func openSubmenu(_ index: Int) {
-        guard index != openSub, let submenu = mainView.layout.entries[index].item.submenu else { return }
+        guard index != openSub, let submenu = mainView.content.entries[index].item.submenu else { return }
         openSub = index
         subView.hover = nil
-        subView.layout = MenuPanelLayout(menu: submenu, main: false, theme: theme())
-        let w = subView.layout.size.width * scale, h = subView.layout.size.height * scale, gap = 8 * scale
-        var x = topLeft[0].x + mainView.layout.size.width * scale + gap
+        subView.content = MenuPanelLayout(menu: submenu, main: false, theme: theme())
+        let w = subView.content.size.width * scale, h = subView.content.size.height * scale, gap = 8 * scale
+        var x = topLeft[0].x + mainView.content.size.width * scale + gap
         if x + w > work.maxX { x = topLeft[0].x - gap - w }
-        let y = topLeft[0].y - (mainView.layout.entries[index].box.minY - 12) * scale
+        let y = topLeft[0].y - (mainView.content.entries[index].box.minY - 12) * scale
         topLeft[1] = CGPoint(x: max(work.minX, x), y: min(work.maxY, max(y, work.minY + h)))
         place(1)
         subPanel.orderFrontRegardless()
@@ -412,15 +412,15 @@ final class CatMenu {
         guard level == 0, let index, index != openSub else { return }
         let token = hoverToken
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
-            guard let self, self.hoverToken == token, Self.current === self, index < self.mainView.layout.entries.count else { return }
-            if self.mainView.layout.entries[index].item.submenu != nil { self.openSubmenu(index) } else { self.closeSubmenu() }
+            guard let self, self.hoverToken == token, Self.current === self, index < self.mainView.content.entries.count else { return }
+            if self.mainView.content.entries[index].item.submenu != nil { self.openSubmenu(index) } else { self.closeSubmenu() }
         }
     }
 
     fileprivate func activate(level: Int, index: Int) {
         let view: PanelView = level == 0 ? mainView : subView
-        guard index < view.layout.entries.count else { return }
-        let entry = view.layout.entries[index]
+        guard index < view.content.entries.count else { return }
+        let entry = view.content.entries[index]
         if entry.item.submenu != nil {
             openSubmenu(index)
             return
@@ -440,26 +440,26 @@ final class CatMenu {
     }
 
     private func rebuild() {
-        let openTitle = openSub.map { mainView.layout.entries[$0].item.title }
+        let openTitle = openSub.map { mainView.content.entries[$0].item.title }
         menu = build()
         let look = theme()
-        mainView.layout = MenuPanelLayout(menu: menu, main: true, theme: look)
-        topLeft[0].y = max(topLeft[0].y, work.minY + mainView.layout.size.height * scale)
-        if let hover = mainView.hover, hover >= mainView.layout.entries.count { mainView.hover = nil }
+        mainView.content = MenuPanelLayout(menu: menu, main: true, theme: look)
+        topLeft[0].y = max(topLeft[0].y, work.minY + mainView.content.size.height * scale)
+        if let hover = mainView.hover, hover >= mainView.content.entries.count { mainView.hover = nil }
         place(0)
         guard let openTitle else { return }
-        guard let index = mainView.layout.entries.firstIndex(where: { $0.item.submenu != nil && $0.item.title == openTitle }),
-              let submenu = mainView.layout.entries[index].item.submenu else { return closeSubmenu() }
+        guard let index = mainView.content.entries.firstIndex(where: { $0.item.submenu != nil && $0.item.title == openTitle }),
+              let submenu = mainView.content.entries[index].item.submenu else { return closeSubmenu() }
         openSub = index
-        subView.layout = MenuPanelLayout(menu: submenu, main: false, theme: look)
-        if let hover = subView.hover, hover >= subView.layout.entries.count { subView.hover = nil }
+        subView.content = MenuPanelLayout(menu: submenu, main: false, theme: look)
+        if let hover = subView.hover, hover >= subView.content.entries.count { subView.hover = nil }
         place(1)
     }
 
     /// Arrow keys, Return, Space and Escape. Returns whether the key was used.
     private func key(_ event: NSEvent) -> Bool {
         let level = openSub != nil && subView.hover != nil ? 1 : 0
-        let view: PanelView = level == 0 ? mainView : subView, entries = view.layout.entries, old = view.hover
+        let view: PanelView = level == 0 ? mainView : subView, entries = view.content.entries, old = view.hover
 
         func step(_ from: Int, _ direction: Int, sameLine: Bool) -> Int {
             let count = entries.count
@@ -500,7 +500,7 @@ final class CatMenu {
 
     private func enterSubmenu(_ index: Int) {
         openSubmenu(index)
-        subView.hover = subView.layout.entries.firstIndex { $0.clickable }
+        subView.hover = subView.content.entries.firstIndex { $0.clickable }
         subView.needsDisplay = true
     }
 }
