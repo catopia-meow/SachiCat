@@ -428,6 +428,7 @@ private:
     void openSubmenu(int index) {
         if (index == openSub) return;
         closeSubmenu();
+        wantedSub = index;
         if (index < 0) return;
         const Item& item = levels[0].panel.items[index];
         if (!item.sub) return;
@@ -452,7 +453,7 @@ private:
 
     void closeSubmenu() {
         if (openSub < 0) return;
-        openSub = -1;
+        openSub = wantedSub = -1;
         levels[1].hover = levels[1].pressed = -1;
         ShowWindow(levels[1].hwnd, SW_HIDE);
         paint(0);
