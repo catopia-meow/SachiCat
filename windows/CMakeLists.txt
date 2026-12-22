@@ -29,4 +29,4 @@ else()
     target_link_options(SachiCat PRIVATE -municode)
 endif()
 
-target_link_libraries(SachiCat PRIVATE user32 gdi32 gdiplus shell32 advapi32 wtsapi32 ole32 uuid)
+target_link_libraries(SachiCat PRIVATE user32 gdi32 gdiplus shell32 comdlg32 advapi32 wtsapi32 ole32 uuid)

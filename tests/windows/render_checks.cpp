@@ -37,6 +37,8 @@
 #define private public
 #include "../../windows/src/CatRenderer.hpp"
 #undef private
+#include "../../windows/src/ReportWindow.hpp"
+#include "../../windows/src/Stats.hpp"
 
 #pragma comment(lib, "gdiplus.lib")
 
@@ -196,7 +198,144 @@ static void santaHatFollowsTheCalendar() {
     }
 }
 
-int main() {
+static void typeKeys(progress::Tracker& tracker, int32_t day, int hour, int count, double& clock, double gap = 0.5) {
+    for (int i = 0; i < count; ++i) tracker.addKey(day, hour, clock += gap);
+}
+
+// Keep in step with tests/progress/main.swift.
+static void progressRules() {
+    using namespace progress;
+    CHECK(serialFromDate(1970, 1, 1) == 0 && serialFromDate(2026, 12, 22) == 20809, "Day numbers should count from 1970");
+    const Date leap = dateFromSerial(serialFromDate(2028, 2, 29));
+    CHECK(leap.year == 2028 && leap.month == 2 && leap.day == 29, "Day numbers should convert back to dates");
+    CHECK(weekday(20809) == 1 && weekStart(20809) == 20808, "December 22, 2026 is a Tuesday");
+    CHECK(grouped(0) == L"0" && grouped(999) == L"999" && grouped(1234567) == L"1,234,567", "Counts should be grouped by thousands");
+
+    double clock = 0;
+    Tracker tracker;
+    tracker.beginDay(20800);
+    CHECK(tracker.affection() == 0 && tracker.level() == 1 && tracker.currentStreak() == 0, "A new cat starts at level 1");
+    typeKeys(tracker, 20800, 9, 1000, clock);
+    CHECK(tracker.affection() == 20 && tracker.today.hours[9] == 1000, "1,000 keys earn 10 points on top of the daily 10");
+    CHECK(tracker.today.peakKpm == 126, "Two keys per second is 21 keys in a ten second window");
+    tracker.addPets(20800, 1000);
+    for (int i = 0; i < 100; ++i) tracker.addTreat(20800);
+    CHECK(tracker.affection() == 75, "Pets and treats are capped each day");
+    tracker.update();
+    CHECK(tracker.isUnlocked(0) && tracker.owns(Accessory::EarBow) && tracker.owns(Accessory::FishClip), "Reached goals unlock");
+    CHECK(!tracker.owns(Accessory::Crown) && !tracker.owns(Accessory::Bell), "Unreached goals stay locked");
+    const size_t notices = tracker.notices.size();
+    tracker.update();
+    CHECK(tracker.notices.size() == notices, "Each unlock is announced once");
+
+    for (int day = 20801; day <= 20806; ++day) typeKeys(tracker, day, 10, 10, clock);
+    CHECK(tracker.currentStreak() == 7 && tracker.affection() == 75 + 6 * 10, "Seven days in a row make a streak");
+    tracker.beginDay(20807);
+    CHECK(tracker.currentStreak() == 7, "Today does not break the streak before it is over");
+    tracker.beginDay(20806);
+    CHECK(tracker.today.serial == 20807, "Stepping back over midnight stays on the later day");
+    tracker.beginDay(20808);
+    CHECK(tracker.currentStreak() == 0, "A missed day ends the streak");
+    typeKeys(tracker, 20808, 10, 1, clock);
+    CHECK(tracker.currentStreak() == 1, "The next active day starts a new streak");
+    tracker.beginDay(20808 + 40);
+    CHECK(tracker.history.empty(), "Days older than two weeks are forgotten");
+    CHECK(tracker.totalKeys == 1061 && tracker.totalPets == 1000, "Totals outlive the daily counts");
+
+    Tracker upgraded;
+    upgraded.beginDay(20809);
+    upgraded.adoptEarlierCounts(500, 60);
+    CHECK(upgraded.today.keys == 500 && upgraded.totalPets == 60 && upgraded.affection() == 75, "Upgrading keeps earlier counts");
+}
+
+// With a folder argument the checks also save what they drew, for a person to look at.
+static std::wstring previewFolder;
+static void saveCanvas(Canvas& canvas, const wchar_t* name) {
+    if (previewFolder.empty()) return;
+    const CLSID png = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
+    CHECK(canvas.bitmap.Save((previewFolder + L"\\" + name).c_str(), &png, nullptr) == Gdiplus::Ok, "Preview should save");
+}
+
+static void accessoriesShowOnTheCat() {
+    CatSettings settings;
+    CatPhysics physics;
+    const auto plain = renderFrame(physics, settings);
+    for (int i = 1; i < progress::AccessoryCount; ++i) {
+        const auto item = (progress::Accessory)i;
+        const bool onNeck = item == progress::Accessory::Bell || item == progress::Accessory::BowTie;
+        physics.outfit = season::Outfit::None;
+        physics.accessory = item;
+        CHECK(renderFrame(physics, settings) != plain, "Every accessory should be visible");
+        physics.outfit = season::Outfit::SantaHat;
+        physics.accessory = progress::Accessory::None;
+        const auto hatOnly = renderFrame(physics, settings);
+        physics.accessory = item;
+        CHECK((renderFrame(physics, settings) != hatOnly) == onNeck, "The holiday hat replaces head accessories only");
+    }
+    Canvas sheet(6 * 360, 320);
+    {
+        Gdiplus::Graphics g(&sheet.bitmap);
+        g.Clear(Gdiplus::Color(255, 190, 196, 190));
+        physics.outfit = season::Outfit::None;
+        for (int i = 1; i < progress::AccessoryCount; ++i) {
+            physics.accessory = (progress::Accessory)i;
+            const auto state = g.Save();
+            g.TranslateTransform((i - 1) * 360.0f, 0);
+            CatRenderer::draw(g, physics, settings);
+            g.Restore(state);
+        }
+    }
+    saveCanvas(sheet, L"accessories.png");
+}
+
+static void reportCardsDraw() {
+    using namespace progress;
+    constexpr int keysPerDay[] = {4200, 6100, 0, 8300, 7100, 900, 0, 5200, 9120};
+    Tracker tracker;
+    double clock = 0;
+    for (int day = 0; day < 9; ++day) {
+        const int32_t serial = 20801 + day;
+        tracker.beginDay(serial);
+        for (int i = 0; i < keysPerDay[day]; ++i) tracker.addKey(serial, 9 + i * i % 13, clock += 0.2);
+        if (keysPerDay[day]) tracker.addPets(serial, 7);
+        if (keysPerDay[day]) tracker.addTreat(serial);
+        tracker.update();
+    }
+    CatSettings settings;
+    CatPhysics cat;
+    cat.accessory = Accessory::Bell;
+    ReportWindow window;
+    constexpr const wchar_t* names[] = {L"report-day.png", L"report-week.png", L"achievements.png"};
+    for (int page = 0; page < 3; ++page) {
+        Canvas canvas((int)ReportWindow::Width * 2, (int)ReportWindow::Height * 2);
+        {
+            Gdiplus::Graphics g(&canvas.bitmap);
+            g.ScaleTransform(2, 2);
+            window.preview({&tracker, &settings, &cat}, (ReportCard::Page)page);
+            window.paint(g);
+        }
+        size_t accent = 0;
+        for (size_t i = 0; i < canvas.pixels.size(); i += 4)
+            accent += canvas.pixels[i] == 0x40 && canvas.pixels[i + 1] == 0xF4 && canvas.pixels[i + 2] == 0xC8;
+        CHECK(accent > 2000, "Every page should draw its chart or level bar");
+        saveCanvas(canvas, names[page]);
+    }
+    CHECK(ReportCard::barAt(ReportCard::Page::Day, ReportCard::ChartLeft + 1, ReportCard::ChartTop + 5) == 0 &&
+          ReportCard::barAt(ReportCard::Page::Week, ReportCard::ChartLeft + ReportCard::ChartWidth - 1, ReportCard::ChartTop + 5) == 6 &&
+          ReportCard::barAt(ReportCard::Page::Achievements, 100, ReportCard::ChartTop + 5) == -1, "Bars should be found under the pointer");
+
+    Canvas canvas(360, 320);
+    {
+        Gdiplus::Graphics g(&canvas.bitmap);
+        g.Clear(Gdiplus::Color(255, 190, 196, 190));
+        CatRenderer::draw(g, cat, settings);
+        ReportCard::notice(g, tracker.notices.front(), 1.0f);
+    }
+    saveCanvas(canvas, L"notice.png");
+}
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc > 1) previewFolder = argv[1];
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token = 0;
     if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) {
@@ -210,6 +349,9 @@ int main() {
     everyCoatDraws();
     eggTrailFollowsAndFades();
     santaHatFollowsTheCalendar();
+    progressRules();
+    accessoriesShowOnTheCat();
+    reportCardsDraw();
     // Cached fonts are intentionally never freed, so shutting GDI+ down here is safe.
     Gdiplus::GdiplusShutdown(token);
     if (failures) {

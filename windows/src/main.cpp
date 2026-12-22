@@ -19,6 +19,7 @@
 #include "DeskMode.hpp"
 #include "AudioBeat.hpp"
 #include "Stats.hpp"
+#include "ReportWindow.hpp"
 #include <SachiVersion.h>
 
 #pragma comment(lib, "user32.lib")
@@ -98,7 +99,11 @@ enum MenuCmd : UINT {
     CMD_COAT_DOPEY_CAT,
     CMD_KB_DOPEY,
     CMD_ARCADE_MODE,
-    CMD_TOGGLE_HOLIDAY_OUTFITS
+    CMD_TOGGLE_HOLIDAY_OUTFITS,
+    CMD_SHOW_ACHIEVEMENTS,
+    CMD_SHOW_REPORT,
+    CMD_ACCESSORY_FIRST, // one command per progress::Accessory
+    CMD_ACCESSORY_LAST = CMD_ACCESSORY_FIRST + progress::AccessoryCount - 1
 };
 
 enum class ClickTarget { None, RestingHead, RestingBody, SulkingCat, Bowl, DopeyCat };
@@ -152,6 +157,13 @@ struct AppState {
     std::wstring statsDay;
     stats::Snapshot savedStats;
     double nextStatsSave = 0.0;
+
+    // Affection, achievements and typing reports.
+    progress::Tracker progress;
+    ReportWindow reportWindow;
+    int observedPets = 0;
+    double nextProgressSave = 0.0;
+    float noticeAge = 0.0f; // of the notice at the front of progress.notices
 
     // Robustness against games, Win+L, sleep and display changes
     double nextFrameTime = 0.0;
@@ -443,6 +455,19 @@ bool hourlyMealDue(const SYSTEMTIME& local, int& observedHour) {
     return crossedHour && local.wMinute == 0;
 }
 
+/// Moves new counts into the affection totals and saves them along with the daily counts.
+void syncProgress(AppState& app, bool force) {
+    app.progress.beginDay(stats::todaySerial());
+    app.progress.addPets(stats::todaySerial(), app.physics.totalPetSessions - app.observedPets);
+    app.observedPets = app.physics.totalPetSessions;
+    app.progress.update();
+    app.physics.accessory = app.settings.accessory;
+    if (app.progress.dirty && (force || nowSeconds() >= app.nextProgressSave)) {
+        stats::saveProgress(app.progress);
+        app.nextProgressSave = nowSeconds() + 5.0;
+    }
+}
+
 /// Once per second: meals, watchdog and game helpers.
 void syncStats(AppState& app, bool force) {
     const std::wstring day = stats::today();
@@ -457,6 +482,7 @@ void syncStats(AppState& app, bool force) {
         app.savedStats = current;
         app.nextStatsSave = nowSeconds() + 5.0;
     }
+    syncProgress(app, force);
 }
 
 void housekeeping(AppState& app) {
@@ -576,6 +602,24 @@ bool isDoubleClick(AppState& app, ClickTarget target, POINT point) {
 
 void runCommand(AppState& app, UINT cmd);
 
+/// Affection, reports and the unlocked accessories.
+void appendProgressMenu(HMENU menu, const AppState& app) {
+    AppendMenuW(menu, MF_STRING, CMD_SHOW_ACHIEVEMENTS, (L"好感度 " + progress::levelTitle(app.progress) + L"…").c_str());
+    AppendMenuW(menu, MF_STRING, CMD_SHOW_REPORT, L"打字日报…");
+    HMENU wearMenu = CreatePopupMenu();
+    for (int i = 0; i < progress::AccessoryCount; ++i) {
+        const auto item = static_cast<progress::Accessory>(i);
+        const bool owned = app.progress.owns(item);
+        std::wstring name = progress::accessoryName(item);
+        for (const auto& goal : progress::Achievements)
+            if (!owned && goal.reward == item) name += std::wstring(L"（") + goal.rule + L"后解锁）";
+        AppendMenuW(wearMenu, MF_STRING | (owned ? 0 : MF_GRAYED) | (app.settings.accessory == item ? MF_CHECKED : 0),
+                    CMD_ACCESSORY_FIRST + i, name.c_str());
+    }
+    AppendMenuW(menu, MF_POPUP, (UINT_PTR)wearMenu, L"小配饰");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+}
+
 void showContextMenu(AppState& app, POINT screenPt) {
     app.previousClick = ClickTarget::None;
     HMENU menu = CreatePopupMenu();
@@ -594,6 +638,8 @@ void showContextMenu(AppState& app, POINT screenPt) {
         + L"  \u00B7  \u6478\u732B " + std::to_wstring(app.physics.totalPetSessions) + L" \u6B21";
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, stats.c_str());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+
+    appendProgressMenu(menu, app);
 
     AppendMenuW(menu, MF_STRING, CMD_TOGGLE_VISIBLE, app.isVisible ? L"\u9690\u85CF\u5C0F\u732B" : L"\u663E\u793A\u5C0F\u732B");
     UINT actionFlags = app.physics.ignoring() ? MF_GRAYED : 0;
@@ -776,13 +822,17 @@ void runCommand(AppState& app, UINT cmd) {
             app.observedMouseActivity = app.input.lastMouseMoveTime;
             app.settings.saveToRegistry();
             break;
-        case CMD_TREAT:
+        case CMD_TREAT: {
+            const bool wasEating = app.physics.feeding();
             startMeal(app);
+            // Only treats the user gives count; the hourly meals do not.
+            if (!wasEating && app.physics.feeding()) app.progress.addTreat(stats::todaySerial());
             if (!app.isVisible) {
                 app.isVisible = true;
                 ShowWindow(app.hwnd, SW_SHOWNOACTIVATE);
             }
             break;
+        }
         case CMD_TOGGLE_CONTROLS:
             app.settings.showControls = !app.settings.showControls;
             applyWindowScaleAndPosition(app, false);
@@ -856,6 +906,12 @@ void runCommand(AppState& app, UINT cmd) {
             app.settings.saveToRegistry();
             app.nextHousekeepingTime = 0.0; // dress or undress on the next frame
             break;
+        case CMD_SHOW_ACHIEVEMENTS:
+        case CMD_SHOW_REPORT:
+            syncProgress(app, false);
+            app.reportWindow.show(GetModuleHandleW(nullptr), {&app.progress, &app.settings, &app.physics},
+                                  cmd == CMD_SHOW_REPORT ? ReportCard::Page::Day : ReportCard::Page::Achievements);
+            break;
         case CMD_COAT_BLACK:
             app.settings.coatTheme = CatCoatTheme::ClassicBlack;
             app.settings.eyeTheme = EyeColorTheme::NeonChartreuse;
@@ -928,6 +984,12 @@ void runCommand(AppState& app, UINT cmd) {
             quitApp(app);
             break;
         default:
+            if (cmd >= CMD_ACCESSORY_FIRST && cmd <= CMD_ACCESSORY_LAST) {
+                const auto item = static_cast<progress::Accessory>(cmd - CMD_ACCESSORY_FIRST);
+                if (!app.progress.owns(item)) break;
+                app.settings.accessory = app.physics.accessory = item;
+                app.settings.saveToRegistry();
+            }
             break;
     }
     if (app.settings.coatTheme != previousCoat || app.settings.eyeTheme != previousEyes) {
@@ -1098,6 +1160,14 @@ void tickAndRender(AppState& app) {
         CatRenderer::draw(g, app.physics, app.settings, app.isDragging);
         if (app.settings.showControls && !(app.isDragging && app.settings.coatTheme == CatCoatTheme::DopeyCat)) {
             CatRenderer::drawControls(g, app.physics, app.settings, hover, app.heldControl, now - app.controlHoverSince > 0.46);
+        }
+        if (!app.progress.notices.empty()) {
+            app.noticeAge += dt;
+            ReportCard::notice(g, app.progress.notices.front(), app.noticeAge);
+            if (app.noticeAge >= ReportCard::NoticeSeconds) {
+                app.progress.notices.pop_front();
+                app.noticeAge = 0.0f;
+            }
         }
     }
     if (app.settings.greenScreenCapture) {
@@ -1538,7 +1608,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     app.savedStats = stats::load();
     app.statsDay = app.savedStats.day;
     app.input.totalKeystrokesToday = app.savedStats.todayKeys;
-    app.physics.totalPetSessions = app.savedStats.petCount;
+    app.physics.totalPetSessions = app.observedPets = app.savedStats.petCount;
+    app.progress = stats::loadProgress(app.savedStats);
+    app.physics.accessory = app.settings.accessory;
     app.deskMonitor = desk::start();
     app.deskMonitor->enabled = app.settings.autoDeskMode;
     app.isElevated = isCurrentProcessElevated();
@@ -1567,6 +1639,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 
     app.input.onKeyDown = [&](PhysicalKey k) {
         app.observedKeyActivity = app.input.lastKeyActivityTime;
+        app.progress.addKey(stats::todaySerial(), stats::currentHour(), app.observedKeyActivity); // the count, not the key
         resumeFromInput(app, app.observedKeyActivity);
         app.physics.triggerKeyDown(k, app.settings);
     };
@@ -1705,6 +1778,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         housekeeping(app);
     }
 
+    app.reportWindow.close();
     syncStats(app, true);
     app.deskMonitor->shutdown();
     DopeyArt::release();

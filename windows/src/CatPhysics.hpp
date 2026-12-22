@@ -10,6 +10,7 @@
 #include "KeyMap.hpp"
 #include "InputEngine.hpp"
 #include "Season.hpp"
+#include "Progress.hpp"
 
 enum class CatCoatTheme : int {
     ClassicBlack = 0,
@@ -51,6 +52,7 @@ struct CatSettings {
     bool footEasterEgg = true;
     bool petInteraction = true;
     bool holidayOutfits = true;
+    progress::Accessory accessory = progress::Accessory::None; // the chosen reward
     bool fullClickThrough = false;
     bool alwaysOnTop = true;
     bool runAsAdmin = false; // relaunch elevated so keys typed into admin-level games are visible (UIPI)
@@ -95,6 +97,7 @@ struct CatSettings {
         footEasterEgg    = readDword(L"FootEasterEgg", footEasterEgg) != 0;
         petInteraction   = readDword(L"PetInteraction", petInteraction) != 0;
         holidayOutfits   = readDword(L"HolidayOutfits", holidayOutfits) != 0;
+        accessory        = (progress::Accessory)std::clamp((int)readDword(L"Accessory", (DWORD)accessory), 0, progress::AccessoryCount - 1);
         fullClickThrough = readDword(L"FullClickThrough", fullClickThrough) != 0;
         alwaysOnTop      = readDword(L"AlwaysOnTop", alwaysOnTop) != 0;
         runAsAdmin       = readDword(L"RunAsAdmin", runAsAdmin) != 0;
@@ -132,6 +135,7 @@ struct CatSettings {
         writeDword(L"FootEasterEgg", footEasterEgg ? 1 : 0);
         writeDword(L"PetInteraction", petInteraction ? 1 : 0);
         writeDword(L"HolidayOutfits", holidayOutfits ? 1 : 0);
+        writeDword(L"Accessory", (DWORD)accessory);
         writeDword(L"FullClickThrough", fullClickThrough ? 1 : 0);
         writeDword(L"AlwaysOnTop", alwaysOnTop ? 1 : 0);
         writeDword(L"RunAsAdmin", runAsAdmin ? 1 : 0);
@@ -307,6 +311,7 @@ public:
     float petBodyIntensity = 0.0f;
     int totalPetSessions = 0;
     season::Outfit outfit = season::Outfit::None; // set from the local date once a second
+    progress::Accessory accessory = progress::Accessory::None; // set from the settings once a second
     float sleepiness = 0.0f;
 
     static float ease(float t) {
