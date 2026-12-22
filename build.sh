@@ -93,6 +93,7 @@ SWIFT_SOURCES=(
     "$ROOT/Sources/KeyMap.swift"
     "$ROOT/Sources/InputEngine.swift"
     "$ROOT/Sources/Season.swift"
+    "$ROOT/Sources/IdleMotion.swift"
     "$ROOT/Sources/CatPhysics.swift"
     "$ROOT/Sources/Outfits.swift"
     "$ROOT/Sources/CatRenderer.swift"

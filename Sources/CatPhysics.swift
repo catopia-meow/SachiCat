@@ -420,6 +420,12 @@ final class CatPhysics {
     private(set) var petHeadIntensity: CGFloat = 0  // 0..1 -> happy closed lime lines
     private(set) var petBodyIntensity: CGFloat = 0  // 0..1 -> blissful half-squint
     var outfit = Season.Outfit.none // set from the local date once a second
+    var lateNight = false           // set from the local time once a second
+    var quietCompanion = false      // while true the cat starts no idle motions of its own
+    var idleMotions = IdleMotions()
+    private(set) var idlePose = IdlePose()
+    /// 0..1: heavy eyelids late at night while nobody uses the computer.
+    private(set) var drowsiness: CGFloat = 0
     private(set) var totalPetSessions: Int = UserDefaults.standard.integer(forKey: "KuroCat.PetCount")
     private var petStrokeAccumulator: CGFloat = 0
     private var lastPetTime: CFTimeInterval = 0
@@ -513,7 +519,7 @@ final class CatPhysics {
     var atRest: Bool { (sleeping || listening) && !feeding && !ignoring }
     var usingDesk: Bool { !sleeping && !feeding && !listening && !ignoring && turn == 0 }
     var washLift: CGFloat {
-        feeding ? Self.ease((treatAge - 2.85) / 0.42) * Self.ease((5.1 - treatAge) / 0.44) : 0
+        feeding ? Self.ease((treatAge - 2.85) / 0.42) * Self.ease((5.1 - treatAge) / 0.44) : idlePose.wash
     }
     var penGrip: CGPoint { CGPoint(x: tabletTip.x + 6, y: tabletTip.y - (penDown ? 11 : 15)) }
 
@@ -887,6 +893,7 @@ final class CatPhysics {
 
     func observeClock(_ date: Date) {
         outfit = CatSettings.shared.holidayOutfits ? Season.outfit(on: date) : .none
+        lateNight = Season.isLateNight(hour: Calendar.current.component(.hour, from: date))
         guard let hour = Calendar.current.dateInterval(of: .hour, for: date)?.start,
               lastHour != hour else { return }
         if lastHour != nil && Calendar.current.component(.minute, from: date) == 0 {
@@ -897,6 +904,67 @@ final class CatPhysics {
 
     static func choosesMusic(hour: Int, roll: Double) -> Bool {
         (6..<18).contains(hour) ? roll >= 0.7 : roll < 0.7
+    }
+
+    /// Plays one stretch right away if the cat is awake at the desk. Returns whether it started.
+    @discardableResult
+    func startStretch() -> Bool {
+        guard usingDesk else { return false }
+        idleMotions.start(.stretch, now: CACurrentMediaTime(), requested: true)
+        return true
+    }
+
+    private var drowsyEyes: CGFloat { drowsiness * (0.50 + 0.035 * drowsyNod) }
+
+    /// The head sinks for a few seconds, then jerks back up.
+    private var drowsyNod: CGFloat {
+        let phase = time.truncatingRemainder(dividingBy: 5.2) / 5.2
+        return 9 * drowsiness * Self.ease(phase / 0.84) * (1 - Self.ease((phase - 0.88) / 0.07))
+    }
+
+    private func stepIdleMotions(dt: CGFloat, now: CFTimeInterval, cursor: CGPoint, working: Bool,
+                                 lastInput: CFTimeInterval, lastPress: CFTimeInterval) {
+        let dopey = CatSettings.shared.coatTheme == .dopeyCat // has idle gestures of its own
+        let disturbed = overControl || angry || petHeadIntensity > 0 || petBodyIntensity > 0
+        let idle = usingDesk && !dopey && CatSettings.shared.deskMode != .arcade && !quietCompanion && !disturbed && !working
+        // The pointer may keep moving while the cat hunts it; anything else means the user is back.
+        let input = idleMotions.current == .chase ? lastPress : lastInput
+        let interrupted = disturbed || quietCompanion || input > idleMotions.startedAt
+        let pointerNear = hypot(cursor.x - Self.seatAnchor.x, cursor.y - 150) < 520
+        idleMotions.step(dt: dt, now: now, awake: usingDesk, idle: idle, interrupted: interrupted,
+                         mayUsePaws: !tabletMode, pointerNear: pointerNear, sleepy: lateNight,
+                         roll: CGFloat.random(in: 0..<1), delay: CGFloat.random(in: 0..<1))
+        idlePose = idleMotions.pose
+        let drowsy = idle && lateNight
+        drowsiness += ((drowsy ? 1 : 0) - drowsiness) * min(1, dt * (drowsy ? 0.7 : 9))
+    }
+
+    private func poseIdlePaws(cursor: CGPoint, dopey: Bool) {
+        let pose = idlePose
+        func toward(_ paw: inout Spring2D, _ goal: CGPoint, _ amount: CGFloat) {
+            paw.x.target += (goal.x - paw.x.target) * amount
+            paw.y.target += (goal.y - paw.y.target) * amount
+        }
+        let x = Self.seatAnchor.x + bodyShiftX.value
+        if pose.arms > 0 {
+            leftPawOnMouse = false
+            leftPawTyping = false
+            rightPawTyping = false
+            let spread: CGFloat = dopey ? 62 : 58, top: CGFloat = dopey ? 76 : 80
+            toward(&leftPaw, CGPoint(x: x - spread, y: top), pose.arms)
+            toward(&rightPaw, CGPoint(x: x + spread, y: top), pose.arms)
+        }
+        if pose.wash > 0 && !feeding {
+            toward(&rightPaw, CGPoint(x: x + 10 + 17 * pose.wipe, y: 160 - 22 * pose.wipe), pose.wash)
+        }
+        if pose.swat > 0 {
+            let left = cursor.x < x
+            let shoulder = CGPoint(x: x + (left ? -20 : 20), y: 182)
+            let dx = cursor.x - shoulder.x, dy = cursor.y - shoulder.y
+            let distance = max(1, hypot(dx, dy)), reach = min(distance, 66)
+            let goal = CGPoint(x: shoulder.x + dx / distance * reach, y: min(262, shoulder.y + dy / distance * reach))
+            if left { toward(&leftPaw, goal, pose.swat) } else { toward(&rightPaw, goal, pose.swat) }
+        }
     }
 
     private func updateRoutine(now: CFTimeInterval, dt: CGFloat, rawDt: CGFloat,
@@ -939,7 +1007,8 @@ final class CatPhysics {
     // Computed eye closure (0 = wide open, 0.55 = half squint, 1 = fully closed)
     var effectiveEyeClosure: CGFloat {
         let petClose = max(petHeadIntensity * 1.0, petBodyIntensity * 0.62)
-        let restClose = max(sleepiness * 1.12, max(washLift, musicEyes * 1.13))
+        let idleClose = max(idlePose.eyes * 1.05, drowsyEyes)
+        let restClose = max(sleepiness * 1.12, max(washLift, max(musicEyes * 1.13, idleClose)))
         return min(1.0, max(blinkProgress, max(petClose, restClose)))
     }
 
@@ -1183,6 +1252,11 @@ final class CatPhysics {
         let bite = lean * (0.5 - 0.5 * cos(time * 6.55))
         let lift = washLift
         let wipe = Self.ease((treatAge - 3.31) / 0.25) * (0.5 - 0.5 * cos((treatAge - 3.31) * 11.5))
+        let scale = max(0.2, windowFrameInScreen.width / Self.canvasSize.width)
+        let cursorCanvas = CGPoint(x: (curMouseLoc.x - windowFrameInScreen.minX) / scale,
+                                   y: (windowFrameInScreen.maxY - curMouseLoc.y) / scale)
+        stepIdleMotions(dt: dt, now: now, cursor: cursorCanvas, working: working, lastInput: lastInput,
+                        lastPress: max(curLastKeyTime, curLastMouseClick))
         let mouseSpeed = hypot(curMouseVel.dx, curMouseVel.dy)
         if desk && !arcade && mouseSpeed > 460 && petHeadIntensity < 0.25 && petBodyIntensity < 0.25 {
             // Build up smoothly & responsively with fast mouse waving (laser-pointer effect!)
@@ -1193,6 +1267,7 @@ final class CatPhysics {
             // Calm down gently once cursor stops darting
             huntIntensity.target = max(0.0, huntIntensity.target - dt * 0.65)
         }
+        huntIntensity.target = max(huntIntensity.target, 0.9 * idlePose.hunt)
         huntIntensity.step(dt: dt, stiffness: 85, damping: 16)
         let hunt = max(0, min(1, huntIntensity.value))
 
@@ -1323,9 +1398,6 @@ final class CatPhysics {
 
         if !dopey || !desk { clickedGestureUntil = 0 }
         let clicked = time < clickedGestureUntil
-        let scale = max(0.2, windowFrameInScreen.width / Self.canvasSize.width)
-        let cursorCanvas = CGPoint(x: (curMouseLoc.x - windowFrameInScreen.minX) / scale,
-                                   y: (windowFrameInScreen.maxY - curMouseLoc.y) / scale)
         let lastKey = max(curLastKeyTime, lastKeyRelease)
         let canReach = dopey && desk && CatSettings.shared.petInteraction && activeKeys.isEmpty &&
             (lastKey == 0 || now - lastKey >= 0.65) && !curLeftMouse && !curRightMouse && !overControl
@@ -1361,6 +1433,7 @@ final class CatPhysics {
             else { gestureHead = poseDopeyHands(Int(elapsed / 6) % Self.dopeyGestures.count, at: elapsed.truncatingRemainder(dividingBy: 6)) }
         }
         updateArcade(dt: dt, playing: arcade && !doingDopeyGesture, keys: activeKeys, mouseVelocity: curMouseVel)
+        poseIdlePaws(cursor: cursorCanvas, dopey: dopey)
         leftPaw.step(dt: dt, stiffness: 360, damping: 24)
         if dopey { punchReach.step(dt: dt, stiffness: 360, damping: 24) }
         rightPaw.step(dt: dt, stiffness: 360, damping: 24)
@@ -1393,6 +1466,9 @@ final class CatPhysics {
 
         headOffsetY.target = (leftPawTyping || rightPawTyping) ? 3.5 : (sleepiness * 28 + hunt * 10.5 + lean * 45 + bite * 5.5 + lift * 4 + pulse * 9 + gestureHead.drop)
         earFold.target = max(petHeadIntensity * 0.7, petBodyIntensity * 0.45) + sleepiness * 0.25 - hunt * 0.18
+        bodyTilt.target += idlePose.lean
+        bodySquash.target += idlePose.squash
+        headOffsetY.target += idlePose.drop + drowsyNod
         earTwitch.target = 0
 
         bodyShiftX.step(dt: dt, stiffness: 140, damping: 18)
@@ -1460,6 +1536,8 @@ final class CatPhysics {
             headYaw.target = max(-1.0, min(1.0, lookTargetX))
             headPitch.target = max(-1.0, min(1.0, lookTargetY))
         }
+        headYaw.target += (idlePose.yaw - headYaw.target) * idlePose.hold
+        headPitch.target += (idlePose.pitch - headPitch.target) * idlePose.hold + 0.05 * drowsyNod
         let headStiff: CGFloat = 88 + hunt * 75
         let headDamp: CGFloat = 14.5 + hunt * 4.5
         headYaw.step(dt: dt, stiffness: headStiff, damping: headDamp)
@@ -1472,6 +1550,7 @@ final class CatPhysics {
         if doingDopeyGesture { headTilt.target = gestureHead.tilt }
         if !desk { headTilt.target = 0.115 * sleepiness + 0.21 * lift + 0.24 * sway }
         if arcade && !doingDopeyGesture { headTilt.target = arcadeStick.point.x * 0.008 + 0.022 * arcadePressure }
+        headTilt.target += (idlePose.tilt - headTilt.target) * idlePose.hold
         let shakeAge = time - lastEarShake
         if desk && shakeAge < 0.5 { headTilt.velocity += dt * 115 * cos(shakeAge * 30) * (1 - 2 * shakeAge) }
         headTilt.step(dt: dt, stiffness: 130, damping: 16)
