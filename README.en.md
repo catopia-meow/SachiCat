@@ -96,7 +96,7 @@ Download pre-built binaries from **[Releases](../../releases)** (built automatic
 **Live capture**
 
 - Right-click the cat and select **窗口和直播 → 透明窗口** (Window and streaming → Transparent window). In OBS, add a **macOS Screen Capture** source, select **Window Capture** as the method, and choose `SachiCat`. If the window is missing, enable **Show fullscreen and hidden windows / applications**.
-- If the capture app does not preserve transparency, select **直播采集 → 绿幕窗口（色度键）** (Live capture → Green screen) and apply a green chroma key filter (`#00FF00`) to the source.
+- If the capture app does not preserve transparency, select **窗口和直播 → 绿幕窗口（色度键）** (Live capture → Green screen) and apply a green chroma key filter (`#00FF00`) to the source.
 
 **Build from source:**
 ```bash
@@ -122,7 +122,7 @@ open SachiCat.app
 **Live capture**
 
 - Right-click the cat and select **窗口和直播 → 透明窗口（WGC）** (Window and streaming → Transparent window). In OBS, select `SachiCat` in a **Window Capture** source. Set the capture method to **Modern (WGC)** or **Windows 10 (1903 and up)**, depending on the OBS version.
-- If the capture app does not preserve transparency, select **直播采集 → 绿幕窗口（色度键）** (Live capture → Green screen). Capture the `SachiCat` window and apply a green chroma key filter (`#00FF00`). This mode works with the **Automatic** capture method in OBS.
+- If the capture app does not preserve transparency, select **窗口和直播 → 绿幕窗口（色度键）** (Live capture → Green screen). Capture the `SachiCat` window and apply a green chroma key filter (`#00FF00`). This mode works with the **Automatic** capture method in OBS.
 
 **Build from source (MSVC / MinGW):**
 ```bat
