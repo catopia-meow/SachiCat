@@ -313,6 +313,25 @@ static void menuPanelsShowEveryLine() {
     DestroyMenu(menu);
 }
 
+static void interfaceTextIsSharp() {
+    for (const float offset : {0.0f, 0.5f}) {
+        Canvas canvas(60, 40);
+        Gdiplus::Graphics g(&canvas.bitmap);
+        catmenu::Popup::prepare(g, 1.0f, 4.0f);
+        g.Clear(Gdiplus::Color(255, 0, 0, 0));
+        ui::Text(g, 14.0f).draw(L"\u4E09", Gdiplus::Color(255, 255, 255, 255), Gdiplus::Color(255, 0, 0, 0), {4.0f, 2.0f + offset, 40.0f, 30.0f});
+        int strokes = 0, smeared = 0;
+        for (int y = 0; y < canvas.h; ++y) {
+            BYTE brightest = 0;
+            for (int x = 0; x < canvas.w; ++x) brightest = std::max(brightest, canvas.at(x, y)[1]);
+            strokes += brightest > 190;
+            smeared += brightest > 50 && brightest <= 190;
+        }
+        CHECK(strokes >= 3 && smeared == 0, "Horizontal strokes of interface text should fill whole pixel rows");
+        CHECK(canvas.at(10, 15)[3] == 255, "Interface text should leave the panel opaque");
+    }
+}
+
 static void newYearDates() {
     using season::isNewYear;
     CHECK(!isNewYear(2026, 12, 30) && isNewYear(2026, 12, 31), "The scarf should come out on December 31");
@@ -322,6 +341,34 @@ static void newYearDates() {
     CHECK(isNewYear(2028, 2, 9) && !isNewYear(2028, 2, 10), "The Lantern Festival may fall in the next month");
     CHECK(season::isLateNight(23) && season::isLateNight(4) && !season::isLateNight(5) && !season::isLateNight(22),
           "Late night should run from 11 pm to 5 am");
+}
+
+static void clothesSwingWithTheCat() {
+    const float dt = 1.0f / 60.0f;
+    for (auto outfit : {season::Outfit::SantaHat, season::Outfit::RedScarf}) {
+        CatPhysics physics;
+        CatSettings settings;
+        settings.autoDeskMode = false;
+        physics.quietCompanion = true;
+        physics.outfit = outfit;
+        InputEngine engine;
+        RECT window{0, 0, 360, 320};
+        for (int i = 0; i < 180; ++i) physics.step(dt, window, engine, settings);
+        CHECK(std::abs(physics.dangle().offset().x) < 1.0f, "Clothes should hang still on a still cat");
+        for (int i = 0; i < 20; ++i) {
+            OffsetRect(&window, 25, 0);
+            physics.step(dt, window, engine, settings);
+        }
+        CHECK(physics.dangle().offset().x < -12.0f, "Clothes should trail behind a dragged cat");
+        float furthest = 0.0f;
+        for (int i = 0; i < 60; ++i) {
+            physics.step(dt, window, engine, settings);
+            furthest = std::max(furthest, physics.dangle().offset().x);
+        }
+        CHECK(furthest > 6.0f && furthest < 22.0f, "Clothes should swing past their rest when the cat stops");
+        for (int i = 0; i < 180; ++i) physics.step(dt, window, engine, settings);
+        CHECK(std::abs(physics.dangle().offset().x) < 1.0f, "Clothes should settle again");
+    }
 }
 
 static void idleMotionsTakeTurns() {
@@ -586,11 +633,13 @@ int wmain(int argc, wchar_t** argv) {
     accessoriesShowOnTheCat();
     reportCardsDraw();
     newYearDates();
+    clothesSwingWithTheCat();
     idleMotionsTakeTurns();
     stretchRaisesBothPaws();
     interfaceDressesUpWithTheCat();
     menuPanelsShowEveryLine();
     catPointersAreComplete();
+    interfaceTextIsSharp();
     // Cached fonts are intentionally never freed, so shutting GDI+ down here is safe.
     Gdiplus::GdiplusShutdown(token);
     if (failures) {

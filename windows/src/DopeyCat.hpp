@@ -81,7 +81,7 @@ inline void outfit(Gdiplus::Graphics& g, const CatPhysics& p) {
         const auto state = g.Save();
         g.TranslateTransform(0.0f, 41.0f);
         g.ScaleTransform(0.92f, 0.92f);
-        Outfits::redScarf(g, 34.0f, 9.0f, 1.0f, std::sin(p.time * 1.7f));
+        Outfits::redScarf(g, 34.0f, 9.0f, 1.0f, Outfits::sway(p));
         g.Restore(state);
     }
     Outfits::wear(g, p, -31.0f, 1.15f);
@@ -119,7 +119,7 @@ inline void eggHat(Gdiplus::Graphics& g, float x, float y, const CatPhysics& p) 
     const auto state = g.Save();
     g.TranslateTransform(x, y);
     g.RotateTransform(p.eggRoll * 57.2957795f);
-    Outfits::wear(g, p, -56.0f, 1.15f);
+    Outfits::wear(g, p, -56.0f, 1.15f, 0.0f, p.eggRoll);
     g.Restore(state);
 }
 

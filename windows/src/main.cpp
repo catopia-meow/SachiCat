@@ -938,10 +938,7 @@ void runCommand(AppState& app, UINT cmd) {
         case CMD_TOGGLE_CAT_CURSORS:
             app.settings.catCursors = !app.settings.catCursors;
             app.settings.saveToRegistry();
-            catcursors::trialLog(app.settings.catCursors ? L"menu: switched ON" : L"menu: switched off");
             app.pointers.update(app.settings);
-            if (app.settings.catCursors && app.pointers.worked())
-                showTrayBalloon(app, L"猫猫指针已换上", L"14 个系统指针都换好了，核对也通过。如果你看到的仍是旧指针，请告诉我。");
             if (app.settings.catCursors && !app.pointers.worked()) {
                 const std::wstring body = L"换上了 " + std::to_wstring(app.pointers.replaced) + L" / 14 个，错误代码 " +
                                           std::to_wstring(app.pointers.lastError) + L"。";
@@ -1793,9 +1790,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     applyWindowScaleAndPosition(app, false);
     app.input.registerRawInput(app.hwnd);
     setTrayPortrait(app, NIM_ADD);
-    catcursors::trialLog(std::wstring(L"--- trial 2 started, admin ") + (app.isElevated ? L"yes" : L"no") + L", saved switch " + (app.settings.catCursors ? L"ON" : L"off"));
-    if (!app.settings.catCursors)
-        showTrayBalloon(app, L"猫猫指针还没打开", L"右键小猫 →「装扮」→ 最下面的「猫猫鼠标指针（跟随皮肤）」，点一下就会换上。");
 
     // Win+L / fast-user-switch notifications (see recoverAfterSystemEvent)
     app.sessionNotifyRegistered = WTSRegisterSessionNotification(app.hwnd, NOTIFY_FOR_THIS_SESSION) != FALSE;

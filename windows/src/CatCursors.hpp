@@ -17,31 +17,6 @@ using cursorart::Shape;
 constexpr DWORD SystemIds[cursorart::ShapeCount] = {
     32512, 32651, 32650, 32514, 32515, 32513, 32648, 32645, 32644, 32642, 32643, 32646, 32516, 32649};
 
-/// Trial build only: a log beside the exe, to find out why the pointers did not change on one computer.
-inline void trialLog(const std::wstring& text) {
-    static const std::wstring path = [] {
-        wchar_t exe[MAX_PATH * 2] = {};
-        GetModuleFileNameW(nullptr, exe, MAX_PATH * 2 - 1);
-        std::wstring p = exe;
-        return p.substr(0, p.find_last_of(L'\\') + 1) + L"SachiCat-pointers.log";
-    }();
-    SYSTEMTIME t{}; GetLocalTime(&t);
-    wchar_t stamp[64]; swprintf(stamp, 64, L"%02d:%02d:%02d.%03d [%lu] ", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, GetCurrentProcessId());
-    const std::wstring line = stamp + text + L"\r\n";
-    char utf8[2048]; const int n = WideCharToMultiByte(CP_UTF8, 0, line.c_str(), (int)line.size(), utf8, sizeof(utf8), nullptr, nullptr);
-    HANDLE f = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, 0, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return;
-    DWORD done; WriteFile(f, utf8, n, &done, nullptr); CloseHandle(f);
-}
-inline std::wstring arrowNow() {
-    ICONINFO i{}; if (!GetIconInfo(LoadCursorW(nullptr, IDC_ARROW), &i)) return L"arrow: unreadable";
-    BITMAP b{}; GetObjectW(i.hbmColor ? i.hbmColor : i.hbmMask, sizeof b, &b);
-    if (i.hbmColor) DeleteObject(i.hbmColor); if (i.hbmMask) DeleteObject(i.hbmMask);
-    CURSORINFO c{sizeof(c)}; GetCursorInfo(&c);
-    return L"arrow " + std::to_wstring(b.bmWidth) + L"x" + std::to_wstring(b.bmHeight) + L" hot " + std::to_wstring(i.xHotspot) + L"," + std::to_wstring(i.yHotspot) +
-           L" shownFlags " + std::to_wstring(c.flags) + (c.hCursor == LoadCursorW(nullptr, IDC_ARROW) ? L" (system arrow on screen)" : L"");
-}
-
 constexpr wchar_t GuardFlag[] = L"--cursor-guard";
 
 inline POINT hotspotPixels(Shape shape, int size) {
@@ -149,10 +124,7 @@ inline void restoreUserPointers() { SystemParametersInfoW(SPI_SETCURSORS, 0, nul
 /// the cat pointers in place until the next sign-in.
 inline int runGuard(const wchar_t* handleText) {
     const HANDLE process = reinterpret_cast<HANDLE>((ULONG_PTR)_wcstoui64(handleText, nullptr, 10));
-    trialLog(L"guard started");
-    const DWORD waited = process ? WaitForSingleObject(process, INFINITE) : 99;
-    trialLog(L"guard: wait ended " + std::to_wstring(waited) + L" err " + std::to_wstring(GetLastError()));
-    if (waited != WAIT_OBJECT_0) return 1;
+    if (!process || WaitForSingleObject(process, INFINITE) != WAIT_OBJECT_0) return 1;
     restoreUserPointers();
     return 0;
 }
@@ -163,12 +135,6 @@ public:
 
     /// Call often: does nothing unless the switch, the cat or the pointer size changed.
     void update(const CatSettings& settings) {
-        const ULONGLONG t = GetTickCount64();
-        if (t - loggedAt > 5000 && logLines < 40) {
-            loggedAt = t; ++logLines;
-            trialLog(std::wstring(L"switch ") + (settings.catCursors ? L"ON" : L"off") + L", " + arrowNow() + L", ours " + (on && arrowIsOurs(look.size) ? L"yes" : L"no") +
-                     L", guard " + (guard ? (WaitForSingleObject(guard, 0) == WAIT_TIMEOUT ? L"alive" : L"ENDED") : L"none"));
-        }
         if (!settings.catCursors) { turnOff(); return; }
         const Look wanted{settings.coatTheme, settings.eyeTheme, pointerSize()};
         if (on && !stale && wanted == look) {
@@ -177,7 +143,6 @@ public:
             if (now - checkedAt < 3000) return;
             checkedAt = now;
             if (arrowIsOurs(look.size)) return;
-            trialLog(L"someone put other pointers back, swapping again: " + arrowNow());
         }
         if (!guard) startGuard();
         replaced = 0;
@@ -191,8 +156,6 @@ public:
         }
         look = wanted;
         on = true;
-        trialLog(L"swapped " + std::to_wstring(replaced) + L"/14 err " + std::to_wstring(lastError) + L" size " + std::to_wstring(wanted.size) + L" dpi " + std::to_wstring(GetDpiForSystem()) +
-                 L" SM_CXCURSOR " + std::to_wstring(GetSystemMetrics(SM_CXCURSOR)) + L" coat " + std::to_wstring((int)wanted.coat) + L"; " + arrowNow());
         stale = false;
         checkedAt = GetTickCount64();
     }
@@ -203,12 +166,11 @@ public:
     DWORD lastError = 0;
 
     /// Windows loaded its own pointers again (settings, display or session change).
-    void refresh() { trialLog(L"refresh asked"); stale = true; }
+    void refresh() { stale = true; }
 
     void turnOff() {
         if (!on) return;
         on = false;
-        trialLog(L"turned off");
         if (guard) {
             TerminateProcess(guard, 0);
             CloseHandle(guard);
@@ -244,8 +206,7 @@ private:
 
     Look look{};
     bool on = false, stale = false;
-    ULONGLONG checkedAt = 0, loggedAt = 0;
-    int logLines = 0;
+    ULONGLONG checkedAt = 0;
     HANDLE guard = nullptr;
 };
 
