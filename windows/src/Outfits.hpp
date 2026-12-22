@@ -10,7 +10,7 @@ namespace Outfits {
 
 /// Whether a holiday outfit already takes this spot, so nothing else should be drawn there.
 inline bool onHead(const CatPhysics& p) { return p.outfit == season::Outfit::SantaHat; }
-inline bool onNeck(const CatPhysics&) { return false; }
+inline bool onNeck(const CatPhysics& p) { return p.outfit == season::Outfit::RedScarf; }
 
 /// Draws the hat with the middle of its brim at the origin. `side` is where the tip hangs:
 /// 1 for the viewer's left, -1 for the right, in between while the cat turns around.
@@ -55,6 +55,65 @@ inline void santaHat(Gdiplus::Graphics& g, float side, float sway) {
         const float r = 6.4f + grow;
         g.FillEllipse(&brush, tip.X - r, tip.Y + 3.0f - r, 2 * r, 2 * r);
     }
+    g.Restore(state);
+}
+
+/// Draws a scarf hanging in a curve from (-halfWidth, 0) to (halfWidth, 0), with one end in front.
+/// `front` fades that end and the knot out as the cat turns its back.
+inline void redScarf(Gdiplus::Graphics& g, float halfWidth, float dip, float front, float sway) {
+    using namespace Gdiplus;
+    const Color dark(255, 150, 20, 32), red(255, 212, 42, 48), gold(255, 244, 196, 92);
+    auto round = [](Pen& pen) {
+        pen.SetStartCap(LineCapRound);
+        pen.SetEndCap(LineCapRound);
+        pen.SetLineJoin(LineJoinRound);
+    };
+    const float knotX = -halfWidth * 0.42f, knotY = dip * 0.66f;
+    if (front > 0.05f) {
+        const auto state = g.Save();
+        g.TranslateTransform(knotX, knotY);
+        g.RotateTransform(7.0f + sway * 2.0f);
+        g.ScaleTransform(front, 1.0f);
+        const PointF end[] = {{-6.0f, 0}, {6.0f, 0}, {8.0f, 31.0f}, {-8.0f, 31.0f}};
+        SolidBrush cloth(red), trim(gold);
+        Pen edge(dark, 1.2f), fringe(red, 2.2f);
+        round(edge);
+        round(fringe);
+        for (float x : {-6.4f, -2.2f, 2.2f, 6.4f}) g.DrawLine(&fringe, x, 31.0f, x * 1.06f, 36.0f);
+        g.FillPolygon(&cloth, end, 4);
+        g.DrawPolygon(&edge, end, 4);
+        const PointF stripe[] = {{-7.2f, 22.0f}, {7.2f, 22.0f}, {7.5f, 26.0f}, {-7.5f, 26.0f}};
+        g.FillPolygon(&trim, stripe, 4);
+        g.Restore(state);
+    }
+    const PointF a(-halfWidth, 0), b(-halfWidth * 0.55f, dip * 1.3f), c(halfWidth * 0.55f, dip * 1.3f), d(halfWidth, 0);
+    Pen shadow(dark, 14.4f), wool(red, 12.2f), fold(dark, 1.1f);
+    round(shadow);
+    round(wool);
+    round(fold);
+    g.DrawBezier(&shadow, a, b, c, d);
+    g.DrawBezier(&wool, a, b, c, d);
+    g.DrawBezier(&fold, PointF(a.X + 3, a.Y + 1), PointF(b.X, b.Y + 1), PointF(c.X, c.Y + 1), PointF(d.X - 3, d.Y + 1));
+    if (front > 0.05f) {
+        SolidBrush knot(red);
+        Pen edge(dark, 1.2f);
+        const float w = 15.0f * front;
+        g.FillEllipse(&knot, knotX - w * 0.5f, knotY - 7.5f, w, 15.0f);
+        g.DrawEllipse(&edge, knotX - w * 0.5f, knotY - 7.5f, w, 15.0f);
+    }
+}
+
+/// The drawn cats: wraps the neck under the chin. Draw before the front paws.
+inline void wearOnNeck(Gdiplus::Graphics& g, Pt head, const CatPhysics& p) {
+    if (!onNeck(p)) return;
+    const float turn = p.turnAway(), profile = std::sin(turn * 3.14159265f);
+    const float back = CatPhysics::ease((turn - 0.43f) / 0.37f);
+    const float fullness = back * (0.44f + 0.56f * CatPhysics::ease(p.furPuff()));
+    const auto state = g.Save();
+    g.TranslateTransform(head.x - profile * 6.0f, head.y + 36.0f);
+    g.RotateTransform((p.headTilt.value * 0.5f + p.bodyTilt.value * 0.5f) * 57.2957795f);
+    redScarf(g, 41.0f + 7.0f * fullness - 6.0f * profile, 13.0f - 6.0f * back,
+             1.0f - CatPhysics::ease(turn / 0.45f), std::sin(p.time * 1.7f));
     g.Restore(state);
 }
 

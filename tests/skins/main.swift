@@ -12,6 +12,8 @@ final class RenderSettings {
 }
 let output = URL(fileURLWithPath: CommandLine.arguments[1])
 try! FileManager.default.createDirectory(at:output,withIntermediateDirectories:true)
+let noInput = ScriptedFrameInput(now:100,activeKeys:[],orderedKeys:[],mouseScreenPos:CGPoint(x:100,y:120),mouseVelocity:.zero,
+ leftMouseDown:false,rightMouseDown:false,lastMouseMoveTime:0,lastMouseClickTime:0,lastKeyActivityTime:0)
 func frame(_ coat: CatCoatTheme,_ eye:EyeColorTheme,_ state:Int,_ legacy:Bool = false,_ pose:Int = 0)->CGContext {
  let p=CatPhysics()
  switch state {
@@ -52,6 +54,10 @@ func frame(_ coat: CatCoatTheme,_ eye:EyeColorTheme,_ state:Int,_ legacy:Bool = 
   p.turn = 0.25
  case 13:p.outfit = .santaHat
  case 14:p.outfit = .santaHat;p.turn = 1
+ case 15:p.outfit = .redScarf
+ case 16,17,18,19:
+  p.idleMotions.start([IdleMotion.yawn,.stretch,.groom,.chase][state-16],now:0,requested:true)
+  for _ in 0..<120 {p.step(dt:1.0/60,windowFrameInScreen:CGRect(x:0,y:0,width:360,height:320),scripted:noInput)}
  default:break
  }
  let s=RenderSettings.shared;s.coatTheme=coat;s.eyeTheme=eye
@@ -198,3 +204,43 @@ for coat in CatCoatTheme.allCases {
 }
 save(frame(.orcaCat,.referenceHazel,14),"santa-rear.png")
 print("PASS: Santa hat dates and every coat wearing it")
+
+for (month,day,expected) in [(12,30,false),(12,31,true)] {
+ precondition(Season.isNewYear(year:2026,month:month,day:day) == expected)
+}
+for (year,month,day,expected) in [(2027,1,3,true),(2027,1,4,false),(2027,2,4,false),(2027,2,5,true),
+                                  (2027,2,20,true),(2027,2,21,false),(2028,2,9,true),(2028,2,10,false)] {
+ precondition(Season.isNewYear(year:year,month:month,day:day) == expected,"\(year)-\(month)-\(day)")
+}
+precondition(Season.isLateNight(hour:23) && Season.isLateNight(hour:4) && !Season.isLateNight(hour:5) && !Season.isLateNight(hour:22))
+for coat in CatCoatTheme.allCases {
+ let scarf=frame(coat,.referenceHazel,15)
+ precondition(redPixels(scarf) > 1600,"Red scarf missing: \(coat)")
+ save(scarf,"scarf-\(coat).png")
+ for state in 16...19 {
+  let motion=frame(coat,.referenceHazel,state)
+  precondition(pixels(motion) != pixels(frame(coat,.referenceHazel,0)),"Idle motion not drawn: \(coat), \(state)")
+  save(motion,"idle-\(coat)-\(state).png")
+ }
+}
+do {
+ var motions=IdleMotions(), now=0.0, started=0, last=IdleMotion.none
+ for _ in 0..<3600 {
+  let before=motions.current
+  motions.step(dt:1.0/60,now:now,awake:true,idle:true,interrupted:false,mayUsePaws:true,pointerNear:true,sleepy:false,roll:0.4,delay:0.5)
+  now += 1.0/60
+  if before == .none && motions.current != .none {
+   precondition(motions.current != last,"The same idle motion played twice in a row")
+   last=motions.current;started += 1
+  }
+ }
+ precondition((4...8).contains(started),"Unexpected number of idle motions: \(started)")
+}
+let stretching=CatPhysics()
+RenderSettings.shared.coatTheme = .orcaCat
+precondition(stretching.startStretch())
+for _ in 0..<100 {stretching.step(dt:1.0/60,windowFrameInScreen:CGRect(x:0,y:0,width:360,height:320),scripted:noInput)}
+precondition(stretching.leftPaw.point.y < 110 && stretching.rightPaw.point.y < 110,"A stretch should raise both paws")
+stretching.sleep()
+precondition(!stretching.startStretch(),"A sleeping cat should not stretch")
+print("PASS: New Year dates, scarf, idle motions and stretch")

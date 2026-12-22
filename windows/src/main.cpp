@@ -447,7 +447,7 @@ bool hourlyMealDue(const SYSTEMTIME& local, int& observedHour) {
 season::Outfit currentOutfit(const AppState& app) {
     SYSTEMTIME local{};
     GetLocalTime(&local);
-    return app.settings.holidayOutfits ? season::outfitFor(local.wMonth, local.wDay) : season::Outfit::None;
+    return app.settings.holidayOutfits ? season::outfitFor(local.wYear, local.wMonth, local.wDay) : season::Outfit::None;
 }
 
 /// Once per second: meals, watchdog and game helpers.
@@ -476,6 +476,7 @@ void housekeeping(AppState& app) {
     GetLocalTime(&local);
     if (hourlyMealDue(local, app.observedMealHour)) ++app.pendingMeals;
     app.physics.outfit = currentOutfit(app);
+    app.physics.lateNight = season::isLateNight(local.wHour);
 
     // Rendering stalled for >2s while visible (e.g. the layered window lost its surface): self-heal.
     if (app.isVisible && app.lastRenderTime > 0.0 && now - app.lastRenderTime > 2.0) {

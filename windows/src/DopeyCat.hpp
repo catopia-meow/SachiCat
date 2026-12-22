@@ -75,7 +75,14 @@ inline void head(Gdiplus::Graphics& g, bool offended = false) {
     face(g,offended);
 }
 
-inline void hat(Gdiplus::Graphics& g, const CatPhysics& p) {
+inline void outfit(Gdiplus::Graphics& g, const CatPhysics& p) {
+    if (Outfits::onNeck(p)) {
+        const auto state = g.Save();
+        g.TranslateTransform(0.0f, 41.0f);
+        g.ScaleTransform(0.92f, 0.92f);
+        Outfits::redScarf(g, 34.0f, 9.0f, 1.0f, std::sin(p.time * 1.7f));
+        g.Restore(state);
+    }
     Outfits::wear(g, p, -31.0f, 1.15f);
 }
 
@@ -188,7 +195,7 @@ inline void sleeping(Gdiplus::Graphics& g, const CatPhysics& p) {
     g.RotateTransform(pose.angle*57.2957795f);
     g.ScaleTransform(pose.scale.x,pose.scale.y);
     head(g);
-    hat(g,p);
+    outfit(g,p);
     g.Restore(neck);
 }
 
@@ -224,7 +231,7 @@ inline void eating(Gdiplus::Graphics& g, const CatPhysics& p) {
     g.TranslateTransform(x,125+3*lift+2*chew*std::sin(phase*31));
     g.RotateTransform(3*lift-2*chew);
     head(g,p.guardingDango());
-    hat(g,p);
+    outfit(g,p);
     g.Restore(facePose);
     auto skewer = g.Save();
     g.TranslateTransform(center.x,center.y);
@@ -293,7 +300,7 @@ inline void barrelReaction(Gdiplus::Graphics& g, const CatPhysics& p) {
     g.TranslateTransform(x,127+4*std::sin(raise*3.14159f)+5*flight*(1-settle));
     g.RotateTransform(4*flight*(1-settle));
     head(g);
-    hat(g,p);
+    outfit(g,p);
     g.Restore(neck);
     const float out = CatPhysics::ease(flight);
     const float handSpread = 23+9*stance+33*std::sin(raise*3.14159f)+18*out*(1-settle);
