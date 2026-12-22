@@ -12,7 +12,7 @@ func check(_ condition: Bool, _ message: String) {
 
 let output = URL(fileURLWithPath: CommandLine.arguments[1])
 var clock = 0.0
-func type(_ tracker: ProgressTracker, _ day: Int, hour: Int, _ count: Int, gap: Double = 0.5) {
+func typeKeys(_ tracker: ProgressTracker, _ day: Int, hour: Int, _ count: Int, gap: Double = 0.5) {
     for _ in 0..<count {
         clock += gap
         tracker.addKey(day: day, hour: hour, at: clock)
@@ -32,7 +32,7 @@ check(grouped(0) == "0" && grouped(999) == "999" && grouped(1234567) == "1,234,5
 let tracker = ProgressTracker()
 tracker.beginDay(20800)
 check(tracker.affection == 0 && tracker.level == 1 && tracker.currentStreak == 0, "A new cat starts at level 1")
-type(tracker, 20800, hour: 9, 1000)
+typeKeys(tracker, 20800, hour: 9, 1000)
 check(tracker.affection == 20 && tracker.today.hours[9] == 1000, "1,000 keys earn 10 points on top of the daily 10")
 check(tracker.today.peakKpm == 126, "Two keys per second is 21 keys in a ten second window")
 tracker.addPets(day: 20800, count: 1000)
@@ -44,7 +44,7 @@ check(!tracker.owns(.crown) && !tracker.owns(.bell), "Unreached goals stay locke
 let noticeCount = tracker.notices.count
 tracker.update()
 check(tracker.notices.count == noticeCount, "Each unlock is announced once")
-for day in 20801...20806 { type(tracker, day, hour: 10, 10) }
+for day in 20801...20806 { typeKeys(tracker, day, hour: 10, 10) }
 check(tracker.currentStreak == 7 && tracker.affection == 75 + 6 * 10, "Seven days in a row make a streak")
 tracker.beginDay(20807)
 check(tracker.currentStreak == 7, "Today does not break the streak before it is over")
@@ -52,7 +52,7 @@ tracker.beginDay(20806)
 check(tracker.today.serial == 20807, "Stepping back over midnight stays on the later day")
 tracker.beginDay(20808)
 check(tracker.currentStreak == 0, "A missed day ends the streak")
-type(tracker, 20808, hour: 10, 1)
+typeKeys(tracker, 20808, hour: 10, 1)
 check(tracker.currentStreak == 1, "The next active day starts a new streak")
 let copy = try! JSONDecoder().decode(ProgressTracker.Counts.self, from: JSONEncoder().encode(tracker.counts))
 check(copy.today == tracker.today && copy.history == tracker.counts.history && copy.unlocked == tracker.counts.unlocked, "Counts should survive saving")
@@ -130,8 +130,9 @@ for (page, name) in [(ReportCard.Page.day, "report-day.png"), (.week, "report-we
 }
 model.outfit = .santaHat
 let christmas = canvas(440, 618, scale: 2) { ReportView(busy, cat: model, page: .day).paint($0) }
-let corner = [UInt8](pixels(christmas))[((60 * 2) * 880 + 440) * 4 ..< ((60 * 2) * 880 + 440) * 4 + 3]
-check(Array(corner) == [0x14, 0x35, 0x2B], "The card should be pine green at Christmas")
+let christmasBytes = [UInt8](pixels(christmas)), row = 124, column = 440 // inside the card, above the title
+let offset = (row * 880 + column) * 4
+check(Array(christmasBytes[offset..<(offset + 3)]) == [0x14, 0x35, 0x2B], "The card should be pine green at Christmas")
 save(christmas, "report-christmas.png")
 model.outfit = .none
 check(ReportCard.bar(at: CGPoint(x: 25, y: 335), page: .day) == 0 && ReportCard.bar(at: CGPoint(x: 375, y: 335), page: .week) == 6 &&

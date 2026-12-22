@@ -9,7 +9,7 @@ final class ReportWindow: NSObject, NSWindowDelegate {
 
     func show(_ tracker: ProgressTracker, cat: CatPhysics, page: ReportCard.Page) {
         if let view = window?.contentView as? ReportView {
-            view.open(page)
+            view.turn(to: page)
         } else {
             let view = ReportView(tracker, cat: cat, page: page)
             let window = NSWindow(contentRect: view.frame, styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
@@ -66,7 +66,7 @@ final class ReportView: NSView {
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
-    func open(_ page: ReportCard.Page) {
+    func turn(to page: ReportCard.Page) {
         self.page = page
         back = 0
         copied = false
@@ -184,9 +184,9 @@ final class ReportView: NSView {
         copied = false
         hoveredBar = nil
         switch button {
-        case .day: open(.day)
-        case .week: open(.week)
-        case .achievements: open(.achievements)
+        case .day: turn(to: .day)
+        case .week: turn(to: .week)
+        case .achievements: turn(to: .achievements)
         case .older: back += 1
         case .newer: back -= 1
         case .copy: copied = copyPicture()
