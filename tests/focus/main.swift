@@ -75,7 +75,7 @@ func render(_ name: String, at now: TimeInterval) -> Int {
     companion.draw(in: ctx, now: now)
     let pixels = UnsafeBufferPointer(start: ctx.data!.assumingMemoryBound(to: UInt8.self), count: 720 * 640 * 4)
     let painted = stride(from: 3, to: pixels.count, by: 4).filter { pixels[$0] != 0 }
-    precondition(painted.allSatisfy { $0 / (720 * 4) <= 120 }, "The overlay should stay above the cat")
+    precondition(painted.allSatisfy { $0 / (720 * 4) <= 144 }, "The overlay should stay above the cat")
     ctx.clear(CGRect(x: 0, y: 0, width: 360, height: 320))
     CatRenderer.draw(in: ctx, physics: physics, showPermissionPill: false)
     companion.draw(in: ctx, now: now)

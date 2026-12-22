@@ -317,7 +317,7 @@ private:
     void drawCountdown(Gdiplus::Graphics& g) const {
         using namespace Gdiplus;
         const float opacity = timer.paused() ? 0.55f : 0.92f;
-        const float left = 268.0f, top = 34.0f, width = 58.0f, height = 22.0f;
+        const float left = 250.0f, top = 46.0f, width = 58.0f, height = 22.0f;
         GraphicsPath shape;
         roundedRect(shape, left, top, width, height, 11.0f);
         SolidBrush paper(shade(249, 248, 243, opacity)), ink(shade(31, 31, 36, opacity));

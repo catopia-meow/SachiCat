@@ -9,6 +9,8 @@
 #include <algorithm>
 #include "KeyMap.hpp"
 #include "InputEngine.hpp"
+#include "Season.hpp"
+#include "IdleMotion.hpp"
 
 enum class CatCoatTheme : int {
     ClassicBlack = 0,
@@ -49,6 +51,7 @@ struct CatSettings {
     bool showKeyLegends = true;
     bool footEasterEgg = true;
     bool petInteraction = true;
+    bool holidayOutfits = true;
     bool fullClickThrough = false;
     bool alwaysOnTop = true;
     bool runAsAdmin = false; // relaunch elevated so keys typed into admin-level games are visible (UIPI)
@@ -92,6 +95,7 @@ struct CatSettings {
         showKeyLegends   = readDword(L"ShowKeyLegends", showKeyLegends) != 0;
         footEasterEgg    = readDword(L"FootEasterEgg", footEasterEgg) != 0;
         petInteraction   = readDword(L"PetInteraction", petInteraction) != 0;
+        holidayOutfits   = readDword(L"HolidayOutfits", holidayOutfits) != 0;
         fullClickThrough = readDword(L"FullClickThrough", fullClickThrough) != 0;
         alwaysOnTop      = readDword(L"AlwaysOnTop", alwaysOnTop) != 0;
         runAsAdmin       = readDword(L"RunAsAdmin", runAsAdmin) != 0;
@@ -128,6 +132,7 @@ struct CatSettings {
         writeDword(L"ShowKeyLegends", showKeyLegends ? 1 : 0);
         writeDword(L"FootEasterEgg", footEasterEgg ? 1 : 0);
         writeDword(L"PetInteraction", petInteraction ? 1 : 0);
+        writeDword(L"HolidayOutfits", holidayOutfits ? 1 : 0);
         writeDword(L"FullClickThrough", fullClickThrough ? 1 : 0);
         writeDword(L"AlwaysOnTop", alwaysOnTop ? 1 : 0);
         writeDword(L"RunAsAdmin", runAsAdmin ? 1 : 0);
@@ -302,7 +307,20 @@ public:
     float petHeadIntensity = 0.0f;
     float petBodyIntensity = 0.0f;
     int totalPetSessions = 0;
+    season::Outfit outfit = season::Outfit::None; // set from the local date once a second
+    bool lateNight = false;      // set from the local time once a second
+    bool quietCompanion = false; // while true the cat starts no idle motions of its own
     float sleepiness = 0.0f;
+
+    /// Plays one stretch right away if the cat is awake at the desk. Returns whether it started.
+    bool startStretch() {
+        if (!usingDesk()) return false;
+        idleMotions_.start(IdleMotion::Stretch, nowSeconds(), true);
+        return true;
+    }
+    const IdlePose& idlePose() const { return idlePose_; }
+    /// 0..1: heavy eyelids late at night while nobody uses the computer.
+    float drowsiness() const { return drowsiness_; }
 
     static float ease(float t) {
         t = std::clamp(t, 0.0f, 1.0f);
@@ -347,7 +365,7 @@ public:
         if (take) treatAge_ = BowlEnd;
     }
     float washLift() const {
-        if (!feeding()) return 0.0f;
+        if (!feeding()) return idlePose_.wash;
         return ease((treatAge_ - 2.85f) / 0.42f) * ease((5.1f - treatAge_) / 0.44f);
     }
 
@@ -402,9 +420,6 @@ public:
         clickedGestureUntil_ = time + DopeyGestureDuration;
         dopeyIdleTime_ = 0;
     }
-
-    bool quietCompanion = false; // STUB
-    bool startStretch() { return false; } // STUB
 
     void wakeUp() {
         sleeping_ = false;
@@ -463,7 +478,8 @@ public:
 
     float effectiveEyeClosure() const {
         float petClose = std::max(petHeadIntensity, petBodyIntensity * 0.62f);
-        return std::min(1.0f, std::max({blinkProgress_, petClose, sleepiness * 1.12f, washLift(), musicEyes_ * 1.13f}));
+        return std::min(1.0f, std::max({blinkProgress_, petClose, sleepiness * 1.12f, washLift(), musicEyes_ * 1.13f,
+                                        idlePose_.eyes * 1.05f, drowsyEyes()}));
     }
 
     bool isHappyClosedEyes() const { return petHeadIntensity > 0.45f; }
@@ -787,6 +803,10 @@ public:
         float lift = washLift();
         float wipe = ease((treatAge_ - 3.31f) / 0.25f) * (0.5f - 0.5f * std::cos((treatAge_ - 3.31f) * 11.5f));
 
+        const float winScale = std::max(0.2f, (windowRect.right - windowRect.left) / CanvasWidth);
+        const Pt cursor{(engine.lastCursorPos.x-windowRect.left)/winScale, (engine.lastCursorPos.y-windowRect.top)/winScale};
+        stepIdleMotions(dt, now, cursor, engine, settings, overControl);
+
         // 2b. Fast Mouse Movement -> Hunting Mode (big round boba pupils + low crouch!)
         float mouseSpeed = std::hypot(engine.mouseVelocity.x, engine.mouseVelocity.y);
         if (deskActive && !arcade && mouseSpeed > 460.0f && petHeadIntensity < 0.25f && petBodyIntensity < 0.25f) {
@@ -796,6 +816,7 @@ public:
         } else {
             huntIntensity.target = std::max(0.0f, huntIntensity.target - dt * 0.65f);
         }
+        huntIntensity.target = std::max(huntIntensity.target, 0.9f * idlePose_.hunt);
         huntIntensity.step(dt, 85.0f, 16.0f);
         float hunt = std::clamp(huntIntensity.value, 0.0f, 1.0f);
 
@@ -928,8 +949,6 @@ public:
         }
         if (!dopey || !deskActive) clickedGestureUntil_ = 0;
         const bool clickedGesture = time < clickedGestureUntil_;
-        const float winScale = std::max(0.2f, (windowRect.right - windowRect.left) / CanvasWidth);
-        const Pt cursor{(engine.lastCursorPos.x-windowRect.left)/winScale, (engine.lastCursorPos.y-windowRect.top)/winScale};
         const double lastKey = std::max(engine.lastKeyActivityTime, engine.lastKeyReleaseTime);
         const bool canReach = dopey && deskActive && settings.petInteraction && activeKeys.empty() &&
             (lastKey == 0 || now - lastKey >= 0.65) && !engine.leftMouseDown && !engine.rightMouseDown && !overControl;
@@ -962,6 +981,7 @@ public:
             else gestureHead = poseDopeyHands(static_cast<int>(elapsed / 6) % DopeyGestureCount, std::fmod(elapsed, 6.0f));
         }
         updateArcade(dt, arcade && !doingDopeyGesture(), overControl, engine);
+        poseIdlePaws(cursor, dopey);
         leftPaw.step(dt, 360.0f, 24.0f);
         if (dopey) punchReach.step(dt, 360.0f, 24.0f);
         rightPaw.step(dt, 360.0f, 24.0f);
@@ -992,6 +1012,9 @@ public:
         bodySquash.target = 1.0f - hunt * 0.11f - 0.20f * sleepiness - 0.12f * lean;
         headOffsetY.target = (leftPawTyping || rightPawTyping) ? 3.5f
             : (sleepiness * 28.0f + hunt * 10.5f + lean * 45.0f + bites * 5.5f + lift * 4.0f + 9.0f * musicPulse + gestureHead.drop);
+        bodyTilt.target += idlePose_.lean;
+        bodySquash.target += idlePose_.squash;
+        headOffsetY.target += idlePose_.drop + drowsyNod();
         earTwitch.target = 0.0f;
 
         bodyShiftX.step(dt, 140.0f, 18.0f);
@@ -1055,6 +1078,8 @@ public:
             headYaw.target = std::clamp(lookX, -1.0f, 1.0f);
             headPitch.target = std::clamp(lookY, -1.0f, 1.0f);
         }
+        headYaw.target += (idlePose_.yaw - headYaw.target) * idlePose_.hold;
+        headPitch.target += (idlePose_.pitch - headPitch.target) * idlePose_.hold + 0.05f * drowsyNod();
         float headStiff = 88.0f + hunt * 75.0f;
         float headDamp  = 14.5f + hunt * 4.5f;
         headYaw.step(dt, headStiff, headDamp);
@@ -1067,6 +1092,7 @@ public:
         if (!deskActive) headTilt.target = 0.115f * sleepiness + 0.21f * lift;
         if (musicActive) headTilt.target = 0.24f * sway + 0.11f * drift;
         if (arcade && !doingDopeyGesture()) headTilt.target = arcadeStick.x.value * 0.008f + 0.022f * arcadePressure;
+        headTilt.target += (idlePose_.tilt - headTilt.target) * idlePose_.hold;
         float shakeAge = time - lastShake_;
         if (deskActive && shakeAge < 0.5f) {
             headTilt.velocity += dt * 115.0f * std::cos(shakeAge * 30.0f) * (1.0f - shakeAge * 2.0f);
@@ -1148,6 +1174,62 @@ public:
     }
 
 private:
+    IdleMotions idleMotions_;
+    IdlePose idlePose_;
+    float drowsiness_ = 0.0f;
+
+    float drowsyEyes() const { return drowsiness_ * (0.50f + 0.035f * drowsyNod()); }
+
+    /// The head sinks for a few seconds, then jerks back up.
+    float drowsyNod() const {
+        const float phase = std::fmod(time, 5.2f) / 5.2f;
+        return 9.0f * drowsiness_ * ease(phase / 0.84f) * (1.0f - ease((phase - 0.88f) / 0.07f));
+    }
+
+    void stepIdleMotions(float dt, double now, Pt cursor, const InputEngine& engine,
+                         const CatSettings& settings, bool overControl) {
+        const bool dopey = settings.coatTheme == CatCoatTheme::DopeyCat; // has idle gestures of its own
+        const bool disturbed = overControl || angry() || petHeadIntensity > 0.0f || petBodyIntensity > 0.0f;
+        const bool idle = usingDesk() && !dopey && !settings.arcadeMode && !quietCompanion && !disturbed &&
+                          !engine.activelyUsed(now);
+        // The pointer may keep moving while the cat hunts it; anything else means the user is back.
+        const double input = idleMotions_.current() == IdleMotion::Chase
+            ? std::max(engine.lastKeyActivityTime, engine.lastMouseClickTime) : engine.lastActivity();
+        const bool interrupted = disturbed || quietCompanion || input > idleMotions_.startedAt();
+        const bool pointerNear = std::hypot(cursor.x - SeatAnchor.x, cursor.y - 150.0f) < 520.0f;
+        idleMotions_.step(dt, now, usingDesk(), idle, interrupted, !settings.tabletMode, pointerNear, lateNight,
+                          randRange(0.0f, 1.0f), randRange(0.0f, 1.0f));
+        idlePose_ = idleMotions_.pose();
+        const bool drowsy = idle && lateNight;
+        drowsiness_ += ((drowsy ? 1.0f : 0.0f) - drowsiness_) * std::min(1.0f, dt * (drowsy ? 0.7f : 9.0f));
+    }
+
+    void poseIdlePaws(Pt cursor, bool dopey) {
+        const IdlePose& pose = idlePose_;
+        auto toward = [](Spring2D& paw, Pt goal, float amount) {
+            paw.x.target += (goal.x - paw.x.target) * amount;
+            paw.y.target += (goal.y - paw.y.target) * amount;
+        };
+        const float x = SeatAnchor.x + bodyShiftX.value;
+        if (pose.arms > 0.0f) {
+            leftPawOnMouse = leftPawTyping = rightPawTyping = false;
+            const float spread = dopey ? 62.0f : 58.0f, top = dopey ? 76.0f : 80.0f;
+            toward(leftPaw, {x - spread, top}, pose.arms);
+            toward(rightPaw, {x + spread, top}, pose.arms);
+        }
+        if (pose.wash > 0.0f && !feeding()) {
+            toward(rightPaw, {x + 10.0f + 17.0f * pose.wipe, 160.0f - 22.0f * pose.wipe}, pose.wash);
+        }
+        if (pose.swat > 0.0f) {
+            const bool left = cursor.x < x;
+            const Pt shoulder{x + (left ? -20.0f : 20.0f), 182.0f};
+            const float dx = cursor.x - shoulder.x, dy = cursor.y - shoulder.y;
+            const float distance = std::max(1.0f, std::hypot(dx, dy)), reach = std::min(distance, 66.0f);
+            toward(left ? leftPaw : rightPaw,
+                   {shoulder.x + dx / distance * reach, std::min(262.0f, shoulder.y + dy / distance * reach)}, pose.swat);
+        }
+    }
+
     std::unordered_map<PhysicalKey, int> arcadeKeyButtons_;
     float arcadeTapUntil_[8]{};
     size_t arcadeNextButton_ = 0;

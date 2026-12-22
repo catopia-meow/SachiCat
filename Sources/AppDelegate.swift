@@ -408,6 +408,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(petItem)
 
         }
+        let outfitItem = NSMenuItem(title: "节日装扮", action: #selector(toggleHolidayOutfits), keyEquivalent: "")
+        outfitItem.target = self
+        outfitItem.state = settings.holidayOutfits ? .on : .off
+        menu.addItem(outfitItem)
         menu.addItem(.separator())
 
         // Scale submenu
@@ -665,6 +669,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func togglePetInteraction() {
         CatSettings.shared.petInteraction.toggle()
+    }
+
+    @objc private func toggleHolidayOutfits() {
+        CatSettings.shared.holidayOutfits.toggle()
+        nextClockCheck = 0 // dress or undress on the next frame
     }
 
     @objc private func selectScale(_ sender: NSMenuItem) {

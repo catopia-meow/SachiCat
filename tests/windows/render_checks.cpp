@@ -191,7 +191,7 @@ static void focusCompanionDrawsAndRests() {
         for (int y = 0; y < canvas.h; ++y) for (int x = 0; x < canvas.w; ++x) {
             if (!canvas.at(x, y)[3]) continue;
             ++count;
-            if (x == 0 || y == 0 || x == canvas.w - 1 || y > 60) inside = false;
+            if (x == 0 || y == 0 || x == canvas.w - 1 || y > 72) inside = false;
         }
         CHECK(inside, "Focus overlay should stay above the cat and inside the canvas");
         return count;
@@ -215,6 +215,91 @@ static void focusCompanionDrawsAndRests() {
     CHECK(physics.breakDue(1.0f, engine, nowSeconds() + 7200.0, false), "The usual idle nap should still work");
 }
 
+static void santaHatFollowsTheCalendar() {
+    CHECK(!season::isChristmas(11, 30) && season::isChristmas(12, 1), "Christmas should start on December 1");
+    CHECK(season::isChristmas(12, 26) && !season::isChristmas(12, 27), "Christmas should end after December 26");
+    CHECK(season::outfitFor(2026, 12, 24) == season::Outfit::SantaHat, "Christmas Eve should bring the hat");
+    CHECK(season::outfitFor(2026, 6, 24) == season::Outfit::None, "Ordinary days should have no outfit");
+
+    auto redPixels = [](const CatPhysics& physics, const CatSettings& settings) {
+        const auto pixels = renderFrame(physics, settings);
+        int red = 0;
+        for (size_t i = 0; i < pixels.size(); i += 4)
+            red += pixels[i + 2] > 150 && pixels[i + 1] < 90 && pixels[i] < 90 && pixels[i + 3] == 255;
+        return red;
+    };
+    for (int coat = 0; coat < (int)CatCoatTheme::DopeyCat; ++coat) {
+        CatPhysics physics;
+        CatSettings settings;
+        settings.coatTheme = (CatCoatTheme)coat;
+        CHECK(redPixels(physics, settings) < 20, "No outfit should mean no hat");
+        physics.outfit = season::Outfit::SantaHat;
+        CHECK(redPixels(physics, settings) > 400, "Every coat should wear the Santa hat");
+        physics.outfit = season::Outfit::RedScarf;
+        CHECK(redPixels(physics, settings) > 400, "Every coat should wear the red scarf");
+    }
+}
+
+static void newYearDates() {
+    using season::isNewYear;
+    CHECK(!isNewYear(2026, 12, 30) && isNewYear(2026, 12, 31), "The scarf should come out on December 31");
+    CHECK(isNewYear(2027, 1, 3) && !isNewYear(2027, 1, 4), "The scarf should go away after January 3");
+    CHECK(!isNewYear(2027, 2, 4) && isNewYear(2027, 2, 5), "The scarf should return on Chinese New Year's Eve");
+    CHECK(isNewYear(2027, 2, 20) && !isNewYear(2027, 2, 21), "The scarf should stay through the Lantern Festival");
+    CHECK(isNewYear(2028, 2, 9) && !isNewYear(2028, 2, 10), "The Lantern Festival may fall in the next month");
+    CHECK(season::isLateNight(23) && season::isLateNight(4) && !season::isLateNight(5) && !season::isLateNight(22),
+          "Late night should run from 11 pm to 5 am");
+}
+
+static void idleMotionsTakeTurns() {
+    const float dt = 1.0f / 60.0f;
+    double now = 0.0;
+    IdleMotions motions;
+    int started = 0;
+    IdleMotion last = IdleMotion::None;
+    for (int i = 0; i < 60 * 60; ++i, now += dt) {
+        const IdleMotion before = motions.current();
+        motions.step(dt, now, true, true, false, true, true, false, 0.4f, 0.5f);
+        if (before == IdleMotion::None && motions.current() != IdleMotion::None) {
+            CHECK(motions.current() != last, "The same idle motion should not play twice in a row");
+            last = motions.current();
+            ++started;
+        }
+    }
+    CHECK(started >= 4 && started <= 8, "A minute alone should bring a handful of idle motions");
+
+    IdleMotions busy;
+    for (int i = 0; i < 60 * 60; ++i) busy.step(dt, 0.0, true, false, false, true, true, false, 0.4f, 0.5f);
+    CHECK(busy.current() == IdleMotion::None, "No idle motion should start while the cat is not idle");
+
+    IdleMotions random, requested;
+    random.start(IdleMotion::Groom, 0.0);
+    requested.start(IdleMotion::Stretch, 0.0, true);
+    for (int i = 0; i < 30; ++i) {
+        random.step(dt, 0.0, true, false, true, true, true, false, 0.4f, 0.5f);
+        requested.step(dt, 0.0, true, false, true, true, true, false, 0.4f, 0.5f);
+    }
+    CHECK(random.current() == IdleMotion::None, "Input should end a random motion within half a second");
+    CHECK(requested.current() == IdleMotion::Stretch, "A requested stretch should play on through input");
+}
+
+static void stretchRaisesBothPaws() {
+    CatPhysics physics;
+    CatSettings settings;
+    settings.autoDeskMode = false;
+    InputEngine engine;
+    const RECT window{0, 0, 360, 320};
+    CHECK(physics.startStretch(), "An awake cat at the desk should stretch");
+    physics.quietCompanion = true;
+    for (int i = 0; i < 100; ++i) physics.step(1.0f / 60.0f, window, engine, settings);
+    CHECK(physics.leftPaw.point().y < 110.0f && physics.rightPaw.point().y < 110.0f, "A stretch should raise both paws");
+    CHECK(physics.effectiveEyeClosure() > 0.9f, "A stretching cat should close its eyes");
+    for (int i = 0; i < 200; ++i) physics.step(1.0f / 60.0f, window, engine, settings);
+    CHECK(physics.leftPaw.point().y > 200.0f && physics.rightPaw.point().y > 200.0f, "The paws should come back down");
+    physics.goToSleep();
+    CHECK(!physics.startStretch(), "A sleeping cat should not stretch");
+}
+
 int main() {
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token = 0;
@@ -230,6 +315,10 @@ int main() {
     eggTrailFollowsAndFades();
     focusTimerChecks();
     focusCompanionDrawsAndRests();
+    santaHatFollowsTheCalendar();
+    newYearDates();
+    idleMotionsTakeTurns();
+    stretchRaisesBothPaws();
     // Cached fonts are intentionally never freed, so shutting GDI+ down here is safe.
     Gdiplus::GdiplusShutdown(token);
     if (failures) {

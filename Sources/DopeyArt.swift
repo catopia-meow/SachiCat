@@ -60,6 +60,17 @@ enum DopeyArt {
         face(ctx,offended:offended)
     }
 
+    static func outfit(_ ctx: CGContext, _ p: CatPhysics) {
+        if Outfits.onNeck(p) {
+            ctx.saveGState()
+            ctx.translateBy(x: 0, y: 41)
+            ctx.scaleBy(x: 0.92, y: 0.92)
+            Outfits.redScarf(ctx, halfWidth: 34, dip: 9, front: 1, sway: sin(p.time * 1.7))
+            ctx.restoreGState()
+        }
+        Outfits.wear(ctx, p, crownY: -31, scale: 1.15)
+    }
+
     private static let rgb = CGColorSpaceCreateDeviceRGB()
     private static let eggBlue = CGGradient(colorSpace: rgb, colorComponents: [
         0.56, 0.64, 0.87, 1, 0.25, 0.32, 0.55, 1
@@ -106,6 +117,14 @@ enum DopeyArt {
         ctx.restoreGState()
     }
 
+    static func eggHat(_ ctx: CGContext, _ x: CGFloat, _ y: CGFloat, _ p: CatPhysics) {
+        ctx.saveGState()
+        ctx.translateBy(x: x, y: y)
+        ctx.rotate(by: p.eggRoll)
+        Outfits.wear(ctx, p, crownY: -56, scale: 1.15)
+        ctx.restoreGState()
+    }
+
     static func body(_ ctx: CGContext, _ p: CatPhysics, _ x: CGFloat, _ y: CGFloat, step: CGFloat = 0) {
         tile(ctx,.tie,x+42,y-57,1,0.84,-0.13)
         tile(ctx,.foot,x-18+9*step,y-1-3*step)
@@ -135,6 +154,7 @@ enum DopeyArt {
         ctx.rotate(by:pose.angle)
         ctx.scaleBy(x:pose.scale.width,y:pose.scale.height)
         head(ctx)
+        outfit(ctx,p)
         ctx.restoreGState()
     }
 
@@ -172,6 +192,7 @@ enum DopeyArt {
         ctx.translateBy(x:x,y:125+3*lift+2*chew*sin(phase*31))
         ctx.rotate(by:(3*lift-2*chew) * .pi/180)
         head(ctx,offended:p.guardingDango)
+        outfit(ctx,p)
         ctx.restoreGState()
         ctx.saveGState()
         ctx.translateBy(x:center.x,y:center.y)
@@ -254,6 +275,7 @@ enum DopeyArt {
         ctx.translateBy(x:x,y:127+4*sin(raise * .pi)+5*flight*(1-settle))
         ctx.rotate(by:4*flight*(1-settle) * .pi/180)
         head(ctx)
+        outfit(ctx,p)
         ctx.restoreGState()
         let out = CatPhysics.ease(flight)
         let handSpread = 23+9*stance+33*sin(raise * .pi)+18*out*(1-settle)

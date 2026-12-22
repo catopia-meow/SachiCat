@@ -10,6 +10,10 @@ This fork adds Orca Cat (虎鲸猫), a black-and-white tuxedo cat. It is in both
 
 The icon bar beneath the pet has five buttons: give a treat, sleep/wake (one button that turns into wake while the cat sleeps), listen to music, switch desk mode, and hide the controls. Hover over an icon to see its name; a short gold line marks a feature that is on. Double-click wake and the key and mouse bubble toggles are in the right-click menu. After hiding the controls, open the cat or tray menu to show them again.
 
+From December 1 to 26 each year (your computer's local time), the cat wears a Santa hat. From December 31 to January 3, and from Chinese New Year's Eve through the Lantern Festival, it wears a red scarf. Turn off 节日装扮 (holiday outfits) in the right-click menu to go without.
+
+While nobody uses the keyboard or mouse, the cat washes itself, stretches, yawns, and stalks the pointer when it is close by; it stops as soon as you are back. From 11 pm to 5 am it gets drowsy, with heavy eyelids and a nodding head. Dopey Cat keeps its own idle gestures, and arcade mode has none of these.
+
 Click the headphones icon to give Orca Cat headphones. It closes its eyes and nods along while audio plays on the default output device, and opens its eyes in silence. Click the headphones again or choose another enabled control to stop. Audio is processed locally in real time.
 
 **专注陪伴** (Focus companion) in the right-click menu is a pomodoro timer. The cat keeps quiet while you work, stretches when time is up, then naps through the break. After the break, any key or mouse input starts the next round. Drink and sitting reminders are off by default and never interrupt a focus round; they wait for the break.

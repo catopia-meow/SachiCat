@@ -98,7 +98,8 @@ enum MenuCmd : UINT {
     CMD_CAPTURE_GREEN,
     CMD_COAT_DOPEY_CAT,
     CMD_KB_DOPEY,
-    CMD_ARCADE_MODE
+    CMD_ARCADE_MODE,
+    CMD_TOGGLE_HOLIDAY_OUTFITS
 };
 
 enum class ClickTarget { None, RestingHead, RestingBody, SulkingCat, Bowl, DopeyCat };
@@ -469,6 +470,8 @@ void housekeeping(AppState& app) {
     SYSTEMTIME local{};
     GetLocalTime(&local);
     if (hourlyMealDue(local, app.observedMealHour)) ++app.pendingMeals;
+    app.physics.outfit = app.settings.holidayOutfits ? season::outfitFor(local.wYear, local.wMonth, local.wDay) : season::Outfit::None;
+    app.physics.lateNight = season::isLateNight(local.wHour);
 
     // Rendering stalled for >2s while visible (e.g. the layered window lost its surface): self-heal.
     if (app.isVisible && app.lastRenderTime > 0.0 && now - app.lastRenderTime > 2.0) {
@@ -628,6 +631,7 @@ void showContextMenu(AppState& app, POINT screenPt) {
         AppendMenuW(menu, MF_STRING | (app.settings.footEasterEgg ? MF_CHECKED : 0), CMD_TOGGLE_FOOT, L"高速打字彩蛋（左脚和尾巴）");
         AppendMenuW(menu, MF_STRING | (app.settings.petInteraction ? MF_CHECKED : 0), CMD_TOGGLE_PET, L"\u6478\u5934/\u6478\u80CC\u95ED\u773C\u4E92\u52A8");
     }
+    AppendMenuW(menu, MF_STRING | (app.settings.holidayOutfits ? MF_CHECKED : 0), CMD_TOGGLE_HOLIDAY_OUTFITS, L"节日装扮");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
     // Cat Coat Skin submenu
@@ -851,6 +855,11 @@ void runCommand(AppState& app, UINT cmd) {
         case CMD_TOGGLE_PET:
             app.settings.petInteraction = !app.settings.petInteraction;
             app.settings.saveToRegistry();
+            break;
+        case CMD_TOGGLE_HOLIDAY_OUTFITS:
+            app.settings.holidayOutfits = !app.settings.holidayOutfits;
+            app.settings.saveToRegistry();
+            app.nextHousekeepingTime = 0.0; // dress or undress on the next frame
             break;
         case CMD_COAT_BLACK:
             app.settings.coatTheme = CatCoatTheme::ClassicBlack;

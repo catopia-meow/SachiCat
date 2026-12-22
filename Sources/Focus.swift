@@ -311,7 +311,7 @@ final class FocusCompanion: NSObject {
 
     /// A ring that empties as time passes, with whole minutes so nothing ticks in the corner of your eye.
     private func drawCountdown(in ctx: CGContext) {
-        let box = CGRect(x: 268, y: 34, width: 58, height: 22)
+        let box = CGRect(x: 250, y: 46, width: 58, height: 22)
         let shape = CGPath(roundedRect: box, cornerWidth: 11, cornerHeight: 11, transform: nil)
         ctx.addPath(shape)
         ctx.setFillColor(Self.paper.cgColor)
