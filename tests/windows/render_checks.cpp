@@ -193,8 +193,9 @@ static void focusCompanionDrawsAndRests() {
         for (int y = 0; y < canvas.h; ++y) for (int x = 0; x < canvas.w; ++x) {
             if (!canvas.at(x, y)[3]) continue;
             ++count;
-            if (x == 0 || y == 0 || x == canvas.w - 1 || y > (scale < 1.0f ? 54 : 72)) inside = false;
+            if (x == 0 || y == 0 || x == canvas.w - 1 || y > 26 + 46 * scale) inside = false;
         }
+        if (!inside) std::printf("At %.0f%% of the full size:\n", scale * 100.0f);
         CHECK(inside, "Focus overlay should stay above the cat and inside the canvas");
         return count;
     };
@@ -208,7 +209,12 @@ static void focusCompanionDrawsAndRests() {
     CHECK(painted(companion, 100.0) == 0, "The countdown can be hidden");
     companion.say(100.0, L"专注完成，休息 15 分钟", L"动动键盘或鼠标，就开始下一轮", 10.0, false);
     CHECK(painted(companion, 105.0) > countdown, "The bubble should show");
-    CHECK(painted(companion, 105.0, 0.5f) > painted(companion, 105.0) * 7 / 10, "The bubble should stay readable next to a small cat");
+    CHECK(painted(companion, 105.0, 0.5f) > painted(companion, 105.0) * 55 / 100, "The bubble should stay readable next to a small cat");
+    // Letters are rounded to whole pixels, so every size of the cat gives the bubble another width.
+    for (int percent = 50; percent < 100; percent += 2) {
+        painted(companion, 105.0, percent / 100.0f);
+        painted(companion, 111.0, percent / 100.0f);
+    }
     CHECK(painted(companion, 111.0) == 0, "The bubble should go away by itself");
 
     HMENU menu = CreatePopupMenu();

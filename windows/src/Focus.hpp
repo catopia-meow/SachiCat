@@ -299,8 +299,8 @@ private:
         return m[0] > 0.0f ? m[0] : 1.0f;
     }
     /// Next to a small cat the bubble and the countdown keep their full size, so they stay readable.
-    static void keepSize(Gdiplus::Graphics& g, float x, float y, float largest) {
-        const float grow = std::clamp(1.0f / scaleOf(g), 1.0f, std::max(1.0f, largest));
+    static float fullSize(const Gdiplus::Graphics& g) { return std::clamp(1.0f / scaleOf(g), 1.0f, 2.0f); }
+    static void enlarge(Gdiplus::Graphics& g, float x, float y, float grow) {
         g.TranslateTransform(x, y);
         g.ScaleTransform(grow, grow);
         g.TranslateTransform(-x, -y);
@@ -326,15 +326,17 @@ private:
     void drawBubble(Gdiplus::Graphics& g, const ui::Theme& theme, float opacity) const {
         using namespace Gdiplus;
         float titleSize = 0.0f, detailSize = 0.0f, width = 0.0f;
-        const auto measure = [&] {
+        const auto state = g.Save();
+        // Letters are rounded to whole pixels, so the width is only known at the final size: shrink until it fits the window.
+        for (float grow = fullSize(g);; grow = std::max(1.0f, grow - 0.06f)) {
+            const auto before = g.Save();
+            enlarge(g, CatPhysics::SeatAnchor.x, 4.0f, grow);
             titleSize = readable(g, 12.0f);
             detailSize = readable(g, 10.5f);
             width = std::max(ui::Text(g, titleSize, true).measure(title_).Width, ui::Text(g, detailSize).measure(detail_).Width) + 22.0f;
-        };
-        measure();
-        const auto state = g.Save();
-        keepSize(g, CatPhysics::SeatAnchor.x, 4.0f, 336.0f / width);
-        measure();
+            if (width * grow <= 340.0f || grow <= 1.0f) break;
+            g.Restore(before);
+        }
         const float height = 38.0f, centre = CatPhysics::SeatAnchor.x, top = 4.0f;
         GraphicsPath shape;
         shape.SetFillMode(FillModeWinding);
@@ -359,7 +361,7 @@ private:
         const auto tint = [&](Color c) { return ui::mix(theme.cap, c, strength); };
         const float left = 250.0f, top = 46.0f, width = 58.0f, height = 22.0f;
         const auto state = g.Save();
-        keepSize(g, left + 12.0f, top, 2.0f);
+        enlarge(g, left + 12.0f, top, fullSize(g));
         GraphicsPath shape;
         ui::roundRect(shape, left, top, width, height, 11.0f);
         SolidBrush paper(theme.cap);
