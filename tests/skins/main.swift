@@ -244,3 +244,21 @@ precondition(stretching.leftPaw.point.y < 110 && stretching.rightPaw.point.y < 1
 stretching.sleep()
 precondition(!stretching.startStretch(),"A sleeping cat should not stretch")
 print("PASS: New Year dates, scarf, idle motions and stretch")
+
+for outfit in [Season.Outfit.santaHat,.redScarf] {
+ let cat=CatPhysics()
+ cat.outfit=outfit
+ cat.quietCompanion=true
+ var window=CGRect(x:0,y:0,width:360,height:320)
+ func run(_ frames:Int) {for _ in 0..<frames {cat.step(dt:1.0/60,windowFrameInScreen:window,scripted:noInput)}}
+ run(180)
+ precondition(abs(cat.dangle.offset.x) < 1,"Clothes should hang still on a still cat")
+ for _ in 0..<20 {window.origin.x += 25;window.origin.y += 10;run(1)}
+ precondition(cat.dangle.offset.x < -12 && cat.dangle.offset.y > 3,"Clothes should trail behind a dragged cat")
+ var furthest:CGFloat=0
+ for _ in 0..<60 {run(1);furthest=max(furthest,cat.dangle.offset.x)}
+ precondition(furthest > 6 && furthest < 22,"Clothes should swing past their rest when the cat stops")
+ run(180)
+ precondition(abs(cat.dangle.offset.x) < 1,"Clothes should settle again")
+}
+print("PASS: the hat's pompom and the scarf's end swing and settle")

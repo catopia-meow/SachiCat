@@ -208,6 +208,39 @@ struct Spring2D {
     }
 }
 
+/// A small weight on a loose spring, such as a pompom. It lives in screen space, so it trails
+/// behind when its anchor moves for any reason and swings a few times once the anchor stops.
+struct Dangle {
+    private static let maxSpeed: CGFloat = 380, maxLag: CGFloat = 44
+    private var mass = Spring2D(.zero)
+    private var hanging = false
+
+    mutating func follow(_ anchor: CGPoint, dt: CGFloat) {
+        if !hanging { mass = Spring2D(anchor) }
+        hanging = true
+        mass.target = anchor
+        mass.step(dt: dt, stiffness: 100, damping: 4.6)
+        let speed = hypot(mass.x.velocity, mass.y.velocity)
+        if speed > Self.maxSpeed {
+            mass.x.velocity *= Self.maxSpeed / speed
+            mass.y.velocity *= Self.maxSpeed / speed
+        }
+        let lagX = mass.x.value - anchor.x, lagY = mass.y.value - anchor.y
+        let distance = hypot(lagX, lagY)
+        if distance > Self.maxLag {
+            mass.x.value = anchor.x + lagX * Self.maxLag / distance
+            mass.y.value = anchor.y + lagY * Self.maxLag / distance
+        }
+    }
+
+    /// How far the weight is from where it would rest, easing towards a limit of about 20.
+    var offset: CGPoint {
+        let x = mass.x.value - mass.x.target, y = mass.y.value - mass.y.target
+        let shorten = 1 / sqrt(1 + (x * x + y * y) / (22 * 22))
+        return CGPoint(x: x * shorten, y: y * shorten)
+    }
+}
+
 // MARK: - Particles
 
 struct FloatingKeycap {
@@ -429,6 +462,8 @@ final class CatPhysics {
     var quietCompanion = false      // while true the cat starts no idle motions of its own
     var idleMotions = IdleMotions()
     private(set) var idlePose = IdlePose()
+    /// The Santa hat's pompom or the loose end of the scarf.
+    private(set) var dangle = Dangle()
     /// 0..1: heavy eyelids late at night while nobody uses the computer.
     private(set) var drowsiness: CGFloat = 0
     private(set) var totalPetSessions: Int = UserDefaults.standard.integer(forKey: "KuroCat.PetCount")
@@ -943,6 +978,21 @@ final class CatPhysics {
         idlePose = idleMotions.pose
         let drowsy = idle && lateNight
         drowsiness += ((drowsy ? 1 : 0) - drowsiness) * min(1, dt * (drowsy ? 0.7 : 9))
+    }
+
+    /// Moves the dangling part of the outfit along with the head and the window. The head follows
+    /// CatRenderer.headPosition without the breathing.
+    private func hangClothes(window: CGPoint, dt: CGFloat) {
+        var x = window.x + Self.seatAnchor.x + bodyShiftX.value + bodyTilt.value * 36
+        x += headYaw.value * 7.5 + 21 * sin(turn * .pi)
+        var y = window.y + 126 + headOffsetY.value + headPitch.value * 4.8 - jumpLift
+        if outfit == .santaHat {
+            x += headYaw.value * 4 + 40 * sin(headTilt.value) - 29 * cos(turn * .pi)
+            y += headPitch.value * 2 - 29 * sin(headTilt.value) - 40
+        } else {
+            x -= 45 * sin((headTilt.value + bodyTilt.value) * 0.5)
+        }
+        dangle.follow(CGPoint(x: x, y: y), dt: dt)
     }
 
     private func poseIdlePaws(cursor: CGPoint, dopey: Bool) {
@@ -1589,6 +1639,9 @@ final class CatPhysics {
             isBlinking = true
             blinkTimer = 0
         }
+
+        // Screen space grows upwards here, canvas space downwards.
+        hangClothes(window: CGPoint(x: windowFrameInScreen.minX / scale, y: -windowFrameInScreen.maxY / scale), dt: dt)
 
         // 7. Tail wag speed reacts organically to energy / petting / hunting tension!
         tailImpatience = dopey ? 0 : tailImpatience + ((impatient ? 1 : 0) - tailImpatience) * min(1, dt * 6)
