@@ -280,6 +280,34 @@ static void newYearDates() {
           "Late night should run from 11 pm to 5 am");
 }
 
+static void clothesSwingWithTheCat() {
+    const float dt = 1.0f / 60.0f;
+    for (auto outfit : {season::Outfit::SantaHat, season::Outfit::RedScarf}) {
+        CatPhysics physics;
+        CatSettings settings;
+        settings.autoDeskMode = false;
+        physics.quietCompanion = true;
+        physics.outfit = outfit;
+        InputEngine engine;
+        RECT window{0, 0, 360, 320};
+        for (int i = 0; i < 180; ++i) physics.step(dt, window, engine, settings);
+        CHECK(std::abs(physics.dangle().offset().x) < 1.0f, "Clothes should hang still on a still cat");
+        for (int i = 0; i < 20; ++i) {
+            OffsetRect(&window, 25, 0);
+            physics.step(dt, window, engine, settings);
+        }
+        CHECK(physics.dangle().offset().x < -12.0f, "Clothes should trail behind a dragged cat");
+        float furthest = 0.0f;
+        for (int i = 0; i < 60; ++i) {
+            physics.step(dt, window, engine, settings);
+            furthest = std::max(furthest, physics.dangle().offset().x);
+        }
+        CHECK(furthest > 6.0f && furthest < 22.0f, "Clothes should swing past their rest when the cat stops");
+        for (int i = 0; i < 180; ++i) physics.step(dt, window, engine, settings);
+        CHECK(std::abs(physics.dangle().offset().x) < 1.0f, "Clothes should settle again");
+    }
+}
+
 static void idleMotionsTakeTurns() {
     const float dt = 1.0f / 60.0f;
     double now = 0.0;
@@ -344,6 +372,7 @@ int main() {
     eggTrailFollowsAndFades();
     santaHatFollowsTheCalendar();
     newYearDates();
+    clothesSwingWithTheCat();
     idleMotionsTakeTurns();
     stretchRaisesBothPaws();
     interfaceDressesUpWithTheCat();
