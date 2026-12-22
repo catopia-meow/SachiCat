@@ -715,9 +715,9 @@ HMENU buildMenu(AppState& app) {
     size(1.25f, CMD_SCALE_125, L"1.25");
     size(1.50f, CMD_SCALE_150, L"1.5");
     add(look, Kind::Toggle, CMD_TOGGLE_HOLIDAY_OUTFITS, L"节日装扮", on(settings.holidayOutfits));
-    // Windows only: macOS cannot change the pointer outside the app's own windows.
-    add(look, Kind::Toggle, CMD_TOGGLE_CAT_CURSORS, L"猫猫鼠标指针（跟随皮肤）", on(settings.catCursors));
     submenu(menu, look, L"装扮");
+    // Windows only: macOS cannot change the pointer outside the app's own windows.
+    add(menu, Kind::Toggle, CMD_TOGGLE_CAT_CURSORS, L"猫猫鼠标指针（跟随皮肤）", on(settings.catCursors));
 
     HMENU play = CreatePopupMenu();
     add(play, Kind::Toggle, CMD_TOGGLE_BADGES, L"按键气泡", on(settings.showKeyBadges));
