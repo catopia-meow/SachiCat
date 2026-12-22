@@ -40,16 +40,17 @@ public:
         using namespace ReportCard;
         g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
-        g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+        g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
         const ui::Theme& theme = ui::themeFor(source_.cat->outfit);
         g.Clear(theme.panelEdge);
         for (const Button& button : Buttons) {
             if (!visible(button.id)) continue;
             const bool selected = selectedTab() == button.id, hot = hovered_ == button.id;
             const bool enabled = canUse(button.id);
-            rounded(g, button.x, button.y, button.w, button.h, 10, selected ? theme.accent : (hot && enabled ? theme.line : theme.raised));
+            const Gdiplus::Color face = selected ? theme.accent : (hot && enabled ? theme.line : theme.raised);
+            rounded(g, button.x, button.y, button.w, button.h, 10, face);
             text(g, label(button.id), button.x + button.w * 0.5f, button.y + button.h * 0.5f - 9.5f, 13,
-                 selected ? theme.panel : (enabled ? theme.text : ui::mix(theme.panel, theme.subtext, 0.5f)), selected, Align::Center);
+                 selected ? theme.panel : (enabled ? theme.text : ui::mix(theme.panel, theme.subtext, 0.5f)), face, selected, Align::Center);
         }
         rounded(g, CardX, CardY, ReportCard::Width, ReportCard::Height, 16, theme.panel);
         const auto state = g.Save();
@@ -169,6 +170,7 @@ private:
         Graphics g(image.get());
         g.Clear(ui::themeFor(source_.cat->outfit).panel);
         g.ScaleTransform(ExportScale, ExportScale);
+        g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
         ReportCard::draw(g, *source_.tracker, *source_.settings, *source_.cat, page_, back_);
         return image;
     }
