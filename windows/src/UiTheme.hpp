@@ -111,7 +111,8 @@ public:
         if (w <= 0 || h <= 0) return;
         const float spare = width - w;
         const int x = (int)std::lround(left + (align == Gdiplus::StringAlignmentFar ? spare : align == Gdiplus::StringAlignmentCenter ? spare * 0.5f : 0.0f));
-        const int y = (int)std::lround(top + (height - h) * 0.5f);
+        // The font keeps more room above its letters than below, so the middle of the line sits a little low.
+        const int y = (int)std::lround(top + (height - h) * 0.5f - h * 0.045f);
 
         const LONG pad = 2; // ClearType reaches slightly past the letters
         BITMAPINFO info = {};

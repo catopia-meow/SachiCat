@@ -250,6 +250,25 @@ static void menuPanelsShowEveryLine() {
     DestroyMenu(menu);
 }
 
+static void interfaceTextIsSharp() {
+    for (const float offset : {0.0f, 0.5f}) {
+        Canvas canvas(60, 40);
+        Gdiplus::Graphics g(&canvas.bitmap);
+        catmenu::Popup::prepare(g, 1.0f, 4.0f);
+        g.Clear(Gdiplus::Color(255, 0, 0, 0));
+        ui::Text(g, 14.0f).draw(L"\u4E09", Gdiplus::Color(255, 255, 255, 255), Gdiplus::Color(255, 0, 0, 0), {4.0f, 2.0f + offset, 40.0f, 30.0f});
+        int strokes = 0, smeared = 0;
+        for (int y = 0; y < canvas.h; ++y) {
+            BYTE brightest = 0;
+            for (int x = 0; x < canvas.w; ++x) brightest = std::max(brightest, canvas.at(x, y)[1]);
+            strokes += brightest > 190;
+            smeared += brightest > 50 && brightest <= 190;
+        }
+        CHECK(strokes >= 3 && smeared == 0, "Horizontal strokes of interface text should fill whole pixel rows");
+        CHECK(canvas.at(10, 15)[3] == 255, "Interface text should leave the panel opaque");
+    }
+}
+
 static void newYearDates() {
     using season::isNewYear;
     CHECK(!isNewYear(2026, 12, 30) && isNewYear(2026, 12, 31), "The scarf should come out on December 31");
@@ -329,6 +348,7 @@ int main() {
     stretchRaisesBothPaws();
     interfaceDressesUpWithTheCat();
     menuPanelsShowEveryLine();
+    interfaceTextIsSharp();
     // Cached fonts are intentionally never freed, so shutting GDI+ down here is safe.
     Gdiplus::GdiplusShutdown(token);
     if (failures) {
