@@ -283,11 +283,18 @@ final class FocusCompanion: NSObject {
             ctx.setAlpha(opacity)
             drawBubble(in: ctx, bubble.notice, theme)
         } else if settings.showTimer && (timer.phase == .focus || timer.phase == .rest) {
-            ctx.setAlpha(timer.paused ? 0.55 : 0.92)
             drawCountdown(in: ctx, theme)
         }
         NSGraphicsContext.restoreGraphicsState()
         ctx.restoreGState()
+    }
+
+    /// Next to a small cat the bubble and the countdown keep their full size, so they stay readable.
+    private static func keepSize(_ ctx: CGContext, around point: CGPoint, largest: CGFloat) {
+        let grow = min(max(1, largest), max(1, 1 / CatSettings.shared.scale))
+        ctx.translateBy(x: point.x, y: point.y)
+        ctx.scaleBy(x: grow, y: grow)
+        ctx.translateBy(x: -point.x, y: -point.y)
     }
 
     /// The same outline as the key bubbles.
@@ -303,6 +310,7 @@ final class FocusCompanion: NSObject {
         let titleSize = title.size(), detailSize = detail.size()
         let width = max(titleSize.width, detailSize.width) + 22
         let centre = CatPhysics.seatAnchor.x
+        Self.keepSize(ctx, around: CGPoint(x: centre, y: 4), largest: 336 / width)
         let box = CGRect(x: centre - width / 2, y: 4, width: width, height: 38)
         ctx.addPath(CGPath(roundedRect: box, cornerWidth: 9, cornerHeight: 9, transform: nil))
         ctx.setStrokeColor(Self.outline(theme).cgColor)
@@ -322,25 +330,28 @@ final class FocusCompanion: NSObject {
 
     /// A ring that empties as time passes, with whole minutes so nothing ticks in the corner of your eye.
     private func drawCountdown(in ctx: CGContext, _ theme: UiTheme) {
+        let strength: CGFloat = timer.paused ? 0.5 : 1 // paler while paused; the paper stays solid
+        func tint(_ color: NSColor) -> NSColor { UiTheme.mix(theme.cap, color, strength) }
         let box = CGRect(x: 250, y: 46, width: 58, height: 22)
+        Self.keepSize(ctx, around: CGPoint(x: box.minX + 12, y: box.minY), largest: 2)
         let shape = CGPath(roundedRect: box, cornerWidth: 11, cornerHeight: 11, transform: nil)
         ctx.addPath(shape)
         ctx.setFillColor(theme.cap.cgColor)
         ctx.fillPath()
         ctx.addPath(shape)
-        ctx.setStrokeColor(Self.outline(theme).cgColor)
+        ctx.setStrokeColor(tint(Self.outline(theme)).cgColor)
         ctx.setLineWidth(1.2)
         ctx.strokePath()
         let centre = CGPoint(x: box.minX + 11.5, y: box.midY)
         ctx.setLineWidth(2.6)
-        ctx.setStrokeColor(UiTheme.mix(theme.cap, theme.capEdge, 0.7).cgColor)
+        ctx.setStrokeColor(tint(UiTheme.mix(theme.cap, theme.capEdge, 0.7)).cgColor)
         ctx.strokeEllipse(in: CGRect(x: centre.x - 5.5, y: centre.y - 5.5, width: 11, height: 11))
         // The canvas is flipped, so an increasing angle runs clockwise on screen.
         ctx.addArc(center: centre, radius: 5.5, startAngle: -.pi / 2,
                    endAngle: -.pi / 2 + 2 * .pi * CGFloat(timer.fraction), clockwise: false)
-        ctx.setStrokeColor((timer.phase == .focus ? theme.lit : UiTheme.mix(theme.cap, theme.capInk, 0.45)).cgColor)
+        ctx.setStrokeColor(tint(timer.phase == .focus ? theme.lit : UiTheme.mix(theme.cap, theme.capInk, 0.45)).cgColor)
         ctx.strokePath()
-        let label = Self.text("\(timer.minutesLeft) 分", size: 10.5, weight: .bold, color: theme.capInk)
+        let label = Self.text("\(timer.minutesLeft) 分", size: 10.5, weight: .bold, color: tint(theme.capInk))
         let size = label.size()
         label.draw(at: CGPoint(x: box.minX + 17 + (box.width - 19 - size.width) / 2, y: box.midY - size.height / 2))
     }

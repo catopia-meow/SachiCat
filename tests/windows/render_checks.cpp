@@ -182,12 +182,13 @@ static void eggTrailFollowsAndFades() {
 
 static void focusCompanionDrawsAndRests() {
     using namespace focus;
-    const auto painted = [](const Companion& companion, double now) {
-        Canvas canvas(360, 320);
+    const auto painted = [](const Companion& companion, double now, float scale = 1.0f) {
+        Canvas canvas((int)(360 * scale), (int)(320 * scale));
         {
             Gdiplus::Graphics g(&canvas.bitmap);
             g.Clear(Gdiplus::Color(0, 0, 0, 0));
             g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            g.ScaleTransform(scale, scale);
             companion.draw(g, now, ui::everyday());
         }
         bool inside = true;
@@ -195,7 +196,7 @@ static void focusCompanionDrawsAndRests() {
         for (int y = 0; y < canvas.h; ++y) for (int x = 0; x < canvas.w; ++x) {
             if (!canvas.at(x, y)[3]) continue;
             ++count;
-            if (x == 0 || y == 0 || x == canvas.w - 1 || y > 72) inside = false;
+            if (x == 0 || y == 0 || x == canvas.w - 1 || y > (scale < 1.0f ? 54 : 72)) inside = false;
         }
         CHECK(inside, "Focus overlay should stay above the cat and inside the canvas");
         return count;
@@ -210,6 +211,7 @@ static void focusCompanionDrawsAndRests() {
     CHECK(painted(companion, 100.0) == 0, "The countdown can be hidden");
     companion.say(100.0, L"专注完成，休息 15 分钟", L"动动键盘或鼠标，就开始下一轮", 10.0, false);
     CHECK(painted(companion, 105.0) > countdown, "The bubble should show");
+    CHECK(painted(companion, 105.0, 0.5f) > painted(companion, 105.0) * 7 / 10, "The bubble should stay readable next to a small cat");
     CHECK(painted(companion, 111.0) == 0, "The bubble should go away by itself");
 
     HMENU menu = CreatePopupMenu();
