@@ -130,8 +130,9 @@ jobs:
             linux/SachiCat-Linux-${{ matrix.arch }}.deb
             linux/SachiCat-Linux-${{ matrix.tar_arch }}.tar.gz
 
+  # Does not wait for macOS: GitHub can take hours to find a Mac. release-macos adds that package.
   release:
-    needs: [ build-windows, build-macos, build-linux ]
+    needs: [ build-windows, build-linux ]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -141,26 +142,57 @@ jobs:
       - name: Match release tag to the packaged version
         run: test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
 
-      - name: Download all artifacts
+      - name: Download Windows and Linux artifacts
         uses: actions/download-artifact@v4
         with:
+          pattern: SachiCat-[WL]*
           path: dist
           merge-multiple: true
 
       - name: Rename Windows binary
         run: mv dist/SachiCat.exe dist/SachiCat-Windows-x64.exe
 
+      # release-macos deletes this line again, by its marker.
+      - name: Say in the release notes that the macOS package follows
+        run: |
+          {
+            echo '> **macOS 版稍后补上。** 正在等 GitHub 分配 Mac 构建机器，做好后会自动出现在下面的下载列表里。急用可以先下载[上一个版本](https://github.com/${{ github.repository }}/releases)。 <!-- macos-pending -->'
+            echo
+            cat .github/release-notes.md
+          } > notes.md
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: SachiCat ${{ github.ref_name }}
-          body_path: .github/release-notes.md
+          body_path: notes.md
           fail_on_unmatched_files: true
           generate_release_notes: true
           files: |
-            dist/SachiCat-macOS-universal.zip
             dist/SachiCat-Windows-x64.exe
             dist/SachiCat-Linux-amd64.deb
             dist/SachiCat-Linux-x86_64.tar.gz
             dist/SachiCat-Linux-arm64.deb
             dist/SachiCat-Linux-arm64.tar.gz
+
+  release-macos:
+    needs: [ build-macos, release ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: SachiCat-macOS-universal
+          path: dist
+
+      - name: Add the macOS package to the release
+        shell: bash
+        run: |
+          gh release upload "$GITHUB_REF_NAME" dist/SachiCat-macOS-universal.zip --clobber
+          gh release view "$GITHUB_REF_NAME" --json body --jq .body | sed '/<!-- macos-pending -->/d' > notes.md
+          gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
