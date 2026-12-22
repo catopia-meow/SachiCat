@@ -6,11 +6,11 @@
 
 ## Orca Cat (虎鲸猫) skin for Windows and macOS
 
-This fork adds Orca Cat (虎鲸猫), a black-and-white tuxedo cat. It is in both the Windows and macOS apps, which look and behave the same. A fresh installation starts with Orca Cat. Right-click the cat (on macOS, use the menu bar icon) and open the skin menu to switch between Orca Cat and the original skins.
+This fork adds Orca Cat (虎鲸猫), a black-and-white tuxedo cat. It is in both the Windows and macOS apps, which look and behave the same. A fresh installation starts with Orca Cat. Right-click the cat (on macOS, use the menu bar icon) and open **装扮** (looks) to switch between Orca Cat and the original skins.
 
-The icon bar beneath the pet has five buttons: give a treat, sleep/wake (one button that turns into wake while the cat sleeps), listen to music, switch desk mode, and hide the controls. Hover over an icon to see its name; a short gold line marks a feature that is on. Double-click wake and the key and mouse bubble toggles are in the right-click menu. After hiding the controls, open the cat or tray menu to show them again.
+The icon bar beneath the pet has five buttons: give a treat, sleep/wake (one button that turns into wake while the cat sleeps), listen to music, switch desk mode, and hide the controls. Hover over an icon to see its name; a short line marks a feature that is on. Double-click wake and the key and mouse bubble toggles are under **互动和气泡** (interaction and bubbles) in the right-click menu. After hiding the controls, open the cat or tray menu and turn on **显示控件** under **窗口和直播** (window and streaming) to show them again.
 
-From December 1 to 26 each year (your computer's local time), the cat wears a Santa hat. From December 31 to January 3, and from Chinese New Year's Eve through the Lantern Festival, it wears a red scarf. Turn off 节日装扮 (holiday outfits) in the right-click menu to go without.
+From December 1 to 26 each year (your computer's local time), the cat wears a Santa hat, and the icon bar, bubbles and right-click menu switch to Christmas colours, changing back at midnight on December 27. From December 31 to January 3, and from Chinese New Year's Eve through the Lantern Festival, it wears a red scarf. Turn off 节日装扮 (holiday outfits) under 装扮 in the right-click menu to go without.
 
 While nobody uses the keyboard or mouse, the cat washes itself, stretches, yawns, and stalks the pointer when it is close by; it stops as soon as you are back. From 11 pm to 5 am it gets drowsy, with heavy eyelids and a nodding head. Dopey Cat keeps its own idle gestures, and arcade mode has none of these.
 
@@ -97,8 +97,8 @@ Download pre-built binaries from **[Releases](../../releases)** (built automatic
 
 **Live capture**
 
-- Right-click the cat and select **直播采集 → 透明窗口** (Live capture → Transparent window). In OBS, add a **macOS Screen Capture** source, select **Window Capture** as the method, and choose `SachiCat`. If the window is missing, enable **Show fullscreen and hidden windows / applications**.
-- If the capture app does not preserve transparency, select **直播采集 → 绿幕窗口（色度键）** (Live capture → Green screen) and apply a green chroma key filter (`#00FF00`) to the source.
+- Right-click the cat and select **窗口和直播 → 透明窗口** (Window and streaming → Transparent window). In OBS, add a **macOS Screen Capture** source, select **Window Capture** as the method, and choose `SachiCat`. If the window is missing, enable **Show fullscreen and hidden windows / applications**.
+- If the capture app does not preserve transparency, select **窗口和直播 → 绿幕窗口（色度键）** (Live capture → Green screen) and apply a green chroma key filter (`#00FF00`) to the source.
 
 **Build from source:**
 ```bash
@@ -115,7 +115,7 @@ open SachiCat.app
    - Temporary unlock: hold **`Alt`** and right-click the cat to uncheck or left-drag to move;
    - System tray: click the black cat icon in the **`^` hidden icons area** on the taskbar;
    - Fallback: **double-click `SachiCat.exe` again** to disable click-through and open the settings menu at your cursor.
-   > **Cat follows the mouse but not the keyboard in a game?** The game (or its launcher) runs as Administrator, and Windows withholds its keystrokes from normal apps. Right-click the cat → **Restart as administrator**, or tick **Always run as administrator**. SachiCat shows a tray tip when it detects such a game.
+   > **Cat follows the mouse but not the keyboard in a game?** The game (or its launcher) runs as Administrator, and Windows withholds its keystrokes from normal apps. Right-click the cat → **系统** (System) → **Restart as administrator**, or tick **Always run as administrator**. SachiCat shows a tray tip when it detects such a game.
    >
    > **Cat disappears in games?** SachiCat now re-asserts always-on-top when a fullscreen/borderless game comes to the front and moves back on-screen after resolution changes. True *exclusive fullscreen* cannot be overlaid by any desktop window — switch the game to borderless/windowed fullscreen.
    >
@@ -123,8 +123,8 @@ open SachiCat.app
 
 **Live capture**
 
-- Right-click the cat and select **直播采集 → 透明窗口（WGC）** (Live capture → Transparent window). In OBS, select `SachiCat` in a **Window Capture** source. Set the capture method to **Modern (WGC)** or **Windows 10 (1903 and up)**, depending on the OBS version.
-- If the capture app does not preserve transparency, select **直播采集 → 绿幕窗口（色度键）** (Live capture → Green screen). Capture the `SachiCat` window and apply a green chroma key filter (`#00FF00`). This mode works with the **Automatic** capture method in OBS.
+- Right-click the cat and select **窗口和直播 → 透明窗口（WGC）** (Window and streaming → Transparent window). In OBS, select `SachiCat` in a **Window Capture** source. Set the capture method to **Modern (WGC)** or **Windows 10 (1903 and up)**, depending on the OBS version.
+- If the capture app does not preserve transparency, select **窗口和直播 → 绿幕窗口（色度键）** (Live capture → Green screen). Capture the `SachiCat` window and apply a green chroma key filter (`#00FF00`). This mode works with the **Automatic** capture method in OBS.
 
 **Build from source (MSVC / MinGW):**
 ```bat

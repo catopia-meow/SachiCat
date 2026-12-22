@@ -217,7 +217,7 @@ enum CatRenderer {
         }
         // 10. Optional non-intrusive Permission Pill if global monitoring not yet granted
         if showPermissionPill {
-            drawPermissionPill(in: ctx)
+            drawPermissionPill(in: ctx, theme: UiTheme.forOutfit(physics.outfit))
         }
 
         ctx.restoreGState()
@@ -298,46 +298,74 @@ enum CatRenderer {
         }
     }
 
-    static func drawControls(in ctx: CGContext, physics: CatPhysics, mode: DeskMode, hover: PetAction?, held: PetAction?) {
-        let left: CGFloat = 110
-        let group = CGRect(x: left, y: 318, width: 254 - left, height: 30)
-        fillRounded(in: ctx, group, radius: 9, color: rgb(0x242529, 0.92))
+    /// Draws an SF Symbol centred on `center`, no larger than `size` either way. The current NSGraphicsContext must be flipped.
+    static func drawSymbol(in ctx: CGContext, _ name: String, center: CGPoint, size: CGFloat, color: NSColor) {
+        guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil),
+              let symbol = image.withSymbolConfiguration(.init(pointSize: size * 0.8, weight: .medium).applying(.init(paletteColors: [color])))
+        else { return }
+        let scale = min(size / max(symbol.size.width, symbol.size.height), 1)
+        let width = symbol.size.width * scale, height = symbol.size.height * scale
+        symbol.draw(in: CGRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height),
+                    from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    }
+
+    /// Icons of the bar, also used on the menu's big buttons.
+    static func drawActionIcon(in ctx: CGContext, _ action: PetAction, mode: DeskMode, center: CGPoint, size: CGFloat,
+                               color: NSColor, enabled: Bool) {
+        guard action == .treat else {
+            drawSymbol(in: ctx, controlSymbol(action, mode: mode), center: center, size: size, color: color)
+            return
+        }
+        ctx.saveGState()
+        ctx.translateBy(x: center.x, y: center.y)
+        ctx.scaleBy(x: size / 17, y: size / 17)
+        ctx.rotate(by: .pi / 4)
+        ctx.setFillColor(color.cgColor)
+        ctx.fill(CGRect(x: -1.25, y: -2, width: 2.5, height: 8))
+        ctx.fillEllipse(in: CGRect(x: -3.5, y: 4, width: 4, height: 4))
+        ctx.fillEllipse(in: CGRect(x: -0.5, y: 4, width: 4, height: 4))
+        ctx.fillEllipse(in: CGRect(x: -5.2, y: -8.7, width: 10.4, height: 12.4))
+        ctx.setFillColor(rgb(0xC28655, enabled ? 1 : 0.45).cgColor)
+        ctx.fillEllipse(in: CGRect(x: -4, y: -7.5, width: 8, height: 10))
+        ctx.restoreGState()
+    }
+
+    static func drawControls(in ctx: CGContext, physics: CatPhysics, mode: DeskMode, hover: PetAction?, held: PetAction?,
+                             showTip: Bool = false) {
+        let theme = UiTheme.forOutfit(physics.outfit)
+        let shell = CGRect(x: 110, y: 317, width: 144, height: 31)
+        UiTheme.fillRound(ctx, theme.panelEdge, shell.offsetBy(dx: 0, dy: 2), 9)
+        UiTheme.fillRound(ctx, theme.panel, shell, 9)
         NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
         for slotAction in barActions {
             let action = barAction(slotAction, physics: physics)
-            let rect = controlRect(action)
-            // Every icon keeps the same colour; an "on" state is a short gold bar under the icon.
+            let slot = controlRect(action)
+            let enabled = physics.canPerform(action), pressing = enabled && action == held && action == hover
+            let key = CGRect(x: slot.minX, y: slot.minY + (pressing ? 1.5 : 0), width: slot.width, height: slot.height - 2)
+            // Every key keeps the same milk-white cap; an "on" state is a short bar under the icon.
             let active = action == .music && physics.listening
-            if action == held || action == hover {
-                fillRounded(in: ctx, rect, radius: 5, color: rgb(0xF8BA59, action == held ? 0.32 : 0.15))
+            var face = enabled ? theme.cap : UiTheme.mix(theme.cap, theme.panel, 0.42)
+            if enabled && action == hover { face = UiTheme.mix(face, theme.accent, 0.34) }
+            if !pressing {
+                UiTheme.fillRound(ctx, enabled ? theme.capEdge : UiTheme.mix(theme.capEdge, theme.panel, 0.5), key.offsetBy(dx: 0, dy: 2), 6)
             }
+            UiTheme.fillRound(ctx, face, key, 6)
             if active {
-                fillRounded(in: ctx, CGRect(x: rect.minX + 7, y: rect.maxY - 3.5, width: rect.width - 14, height: 2),
-                            radius: 1, color: rgb(0xF3BD70))
+                UiTheme.fillRound(ctx, theme.lit, CGRect(x: key.minX + 7, y: key.maxY - 3.4, width: key.width - 14, height: 2), 1)
             }
-            let enabled = physics.canPerform(action)
-            let color = rgb(0xEDECEA, enabled ? 1 : 0.32)
-            if action == .treat {
-                ctx.saveGState(); ctx.translateBy(x: rect.midX, y: rect.midY); ctx.rotate(by: .pi / 4)
-                ctx.setFillColor(color.cgColor)
-                ctx.fill(CGRect(x: -1.25, y: -2, width: 2.5, height: 8))
-                ctx.fillEllipse(in: CGRect(x: -3.5, y: 4, width: 4, height: 4))
-                ctx.fillEllipse(in: CGRect(x: -0.5, y: 4, width: 4, height: 4))
-                ctx.setFillColor(rgb(0xD88B52, enabled ? 1 : 0.32).cgColor)
-                ctx.fillEllipse(in: CGRect(x: -4.5, y: -8, width: 9, height: 11))
-                ctx.restoreGState()
-            } else if let image = NSImage(systemSymbolName: controlSymbol(action, mode: mode),
-                                          accessibilityDescription: action.title),
-                      let symbol = image.withSymbolConfiguration(.init(paletteColors: [color])) {
-                let size = symbol.size
-                let scale = min(17 / max(size.width, size.height), 1)
-                let width = size.width * scale, height = size.height * scale
-                symbol.draw(in: CGRect(x: rect.midX - width / 2, y: rect.midY - height / 2, width: width, height: height),
-                            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-            }
+            drawActionIcon(in: ctx, action, mode: mode, center: CGPoint(x: key.midX, y: key.midY - (active ? 1.2 : 0)), size: 15,
+                           color: enabled ? theme.capInk : UiTheme.mix(theme.capInk, face, 0.5), enabled: enabled)
         }
-        NSGraphicsContext.restoreGraphicsState()
+        if theme.christmas { UiTheme.drawSnow(ctx, x: shell.minX - 1.5, y: shell.minY - 3.5, width: shell.width + 3, size: 0.5) }
+        if showTip, let hover {
+            let title = hover == .mode ? "\(mode.title) · 点击切换" : hover.title
+            let width = UiTheme.textWidth(title, size: 10.5) + 14, slot = controlRect(hover)
+            let tip = CGRect(x: slot.midX - width / 2, y: slot.minY - 32, width: width, height: 21)
+            UiTheme.fillRound(ctx, theme.tip, tip, 6.5)
+            UiTheme.drawText(title, size: 10.5, color: theme.tipText, in: tip, align: .center)
+        }
     }
 
     static func drawPortrait(in ctx: CGContext, coat: CatCoatTheme, eyes: EyeColorTheme) {
@@ -1957,7 +1985,9 @@ enum CatRenderer {
     // MARK: - Floating Mechanical Keycap Popups
 
     private static func drawFloatingKeycaps(in ctx: CGContext, physics: CatPhysics) {
+        let theme = UiTheme.forOutfit(physics.outfit)
         for badge in physics.floatingKeycaps {
+            let cap = theme.bubble(for: badge.label)
             let progress = badge.age / badge.lifetime
             // Spring pop-in scale (starts crisp and readable immediately!)
             let scale: CGFloat
@@ -1978,7 +2008,7 @@ enum CatRenderer {
             let font = NSFont.systemFont(ofSize: fontSize, weight: .bold)
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: font,
-                .foregroundColor: NSColor(calibratedRed: 0.12, green: 0.12, blue: 0.14, alpha: 1.0)
+                .foregroundColor: cap.ink
             ]
             let attrStr = NSAttributedString(string: badge.label, attributes: attrs)
             let strSize = attrStr.size()
@@ -1991,27 +2021,18 @@ enum CatRenderer {
             ctx.rotate(by: badge.rotation)
             ctx.scaleBy(x: scale, y: scale)
 
-            // 3D bottom keycap edge / shadow
-            let baseRect = CGRect(x: -w * 0.5, y: -h * 0.5 + 2.5, width: w, height: h)
-            let basePath = CGPath(roundedRect: baseRect, cornerWidth: 5.5, cornerHeight: 5.5, transform: nil)
-            ctx.setFillColor(NSColor(calibratedRed: 0.15, green: 0.15, blue: 0.17, alpha: 0.95).cgColor)
-            ctx.addPath(basePath)
-            ctx.fillPath()
-
-            // Crisp white mechanical keycap top face
-            let faceRect = CGRect(x: -w * 0.5, y: -h * 0.5, width: w, height: h)
-            let facePath = CGPath(roundedRect: faceRect, cornerWidth: 5.2, cornerHeight: 5.2, transform: nil)
-            ctx.setFillColor(NSColor(calibratedRed: 0.975, green: 0.972, blue: 0.952, alpha: 1.0).cgColor)
-            ctx.addPath(facePath)
-            ctx.fillPath()
-
-            ctx.setStrokeColor(NSColor(calibratedRed: 0.16, green: 0.16, blue: 0.18, alpha: 1.0).cgColor)
-            ctx.setLineWidth(1.45)
-            ctx.addPath(facePath)
+            let face = CGRect(x: -w * 0.5, y: -h * 0.5, width: w, height: h)
+            UiTheme.fillRound(ctx, cap.edge, face.offsetBy(dx: 0, dy: 2.6), 6.2)
+            UiTheme.fillRound(ctx, cap.face, face, 6)
+            // The thin rim keeps a white cap readable over a white document.
+            ctx.setStrokeColor(cap.edge.cgColor)
+            ctx.setLineWidth(1)
+            ctx.addPath(CGPath(roundedRect: face, cornerWidth: 6, cornerHeight: 6, transform: nil))
             ctx.strokePath()
+            if theme.christmas { UiTheme.drawSnow(ctx, x: face.minX - 1.2, y: face.minY - 3.6, width: w + 2.4, size: 0.42) }
 
             // Centered bold key label
-            let drawPt = CGPoint(x: -strSize.width * 0.5, y: -strSize.height * 0.5 - 0.5)
+            let drawPt = CGPoint(x: -strSize.width * 0.5, y: -strSize.height * 0.5 - 0.5 + (theme.christmas ? 1.6 : 0))
             NSGraphicsContext.saveGraphicsState()
             let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: true)
             NSGraphicsContext.current = nsCtx
@@ -2077,33 +2098,17 @@ enum CatRenderer {
 
     // MARK: - Non-Intrusive Permission Pill
 
-    private static func drawPermissionPill(in ctx: CGContext) {
+    private static func drawPermissionPill(in ctx: CGContext, theme: UiTheme) {
         let r = permissionPillRect
-        let path = CGPath(roundedRect: r, cornerWidth: 11, cornerHeight: 11, transform: nil)
-
-        ctx.saveGState()
-        ctx.setFillColor(NSColor(calibratedRed: 0.11, green: 0.11, blue: 0.13, alpha: 0.90).cgColor)
-        ctx.addPath(path)
-        ctx.fillPath()
-
-        ctx.setStrokeColor(NSColor(calibratedRed: 0.79, green: 0.95, blue: 0.25, alpha: 0.90).cgColor)
+        UiTheme.fillRound(ctx, theme.panel, r, 11)
+        ctx.setStrokeColor(theme.accent.cgColor)
         ctx.setLineWidth(1.2)
-        ctx.addPath(path)
+        ctx.addPath(CGPath(roundedRect: r, cornerWidth: 11, cornerHeight: 11, transform: nil))
         ctx.strokePath()
-
-        let text = "点击开启全局/游戏键盘监听 🔑"
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
-            .foregroundColor: NSColor(calibratedRed: 0.95, green: 0.97, blue: 0.90, alpha: 1.0)
-        ]
-        let str = NSAttributedString(string: text, attributes: attrs)
-        let sz = str.size()
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
-        str.draw(at: CGPoint(x: r.midX - sz.width * 0.5, y: r.midY - sz.height * 0.5 - 0.5))
+        UiTheme.drawText("点击开启全局/游戏键盘监听", size: 10.5, weight: .semibold, color: theme.text, in: r, align: .center)
         NSGraphicsContext.restoreGraphicsState()
-
-        ctx.restoreGState()
     }
 
     // MARK: - Geometry & Color Helpers

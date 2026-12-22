@@ -16,6 +16,7 @@
 #include "InputEngine.hpp"
 #include "CatPhysics.hpp"
 #include "CatRenderer.hpp"
+#include "CatMenu.hpp"
 #include "DeskMode.hpp"
 #include "AudioBeat.hpp"
 #include "Stats.hpp"
@@ -443,6 +444,12 @@ bool hourlyMealDue(const SYSTEMTIME& local, int& observedHour) {
     return crossedHour && local.wMinute == 0;
 }
 
+season::Outfit currentOutfit(const AppState& app) {
+    SYSTEMTIME local{};
+    GetLocalTime(&local);
+    return app.settings.holidayOutfits ? season::outfitFor(local.wYear, local.wMonth, local.wDay) : season::Outfit::None;
+}
+
 /// Once per second: meals, watchdog and game helpers.
 void syncStats(AppState& app, bool force) {
     const std::wstring day = stats::today();
@@ -468,7 +475,7 @@ void housekeeping(AppState& app) {
     SYSTEMTIME local{};
     GetLocalTime(&local);
     if (hourlyMealDue(local, app.observedMealHour)) ++app.pendingMeals;
-    app.physics.outfit = app.settings.holidayOutfits ? season::outfitFor(local.wYear, local.wMonth, local.wDay) : season::Outfit::None;
+    app.physics.outfit = currentOutfit(app);
     app.physics.lateNight = season::isLateNight(local.wHour);
 
     // Rendering stalled for >2s while visible (e.g. the layered window lost its surface): self-heal.
@@ -499,7 +506,7 @@ void housekeeping(AppState& app) {
                 app.warnedElevatedForeground = true;
                 showTrayBalloon(app,
                     L"SachiCat 听不到这个游戏的键盘",
-                    L"该游戏以管理员权限运行，Windows 会拦截它的键盘输入。右键小猫/托盘图标 →「以管理员身份重新启动」即可恢复。");
+                    L"该游戏以管理员权限运行，Windows 会拦截它的键盘输入。右键小猫或托盘图标，在「系统」里点「以管理员身份重新启动」即可恢复。");
             }
         }
     }
@@ -577,124 +584,136 @@ bool isDoubleClick(AppState& app, ClickTarget target, POINT point) {
 
 void runCommand(AppState& app, UINT cmd);
 
-void showContextMenu(AppState& app, POINT screenPt) {
-    app.previousClick = ClickTarget::None;
+std::wstring grouped(long long value) {
+    std::wstring digits = std::to_wstring(value);
+    for (int at = (int)digits.size() - 3; at > 0; at -= 3) digits.insert(at, L",");
+    return digits;
+}
+
+/// What is in the menu. catmenu::Popup draws it; new features can keep using plain AppendMenuW.
+/// Keep the grouping in step with buildMenu() in Sources/AppDelegate.swift.
+HMENU buildMenu(AppState& app) {
+    using catmenu::Kind;
+    using catmenu::add;
+    const CatSettings& settings = app.settings;
+    const auto on = [](bool value) -> UINT { return value ? MF_CHECKED : 0; };
+    const auto submenu = [](HMENU menu, HMENU sub, const wchar_t* title) { AppendMenuW(menu, MF_POPUP, (UINT_PTR)sub, title); };
     HMENU menu = CreatePopupMenu();
 
-    // Status & live stats header
-    std::wstring statusStr = app.input.isRawInputRegistered
-        ? L"\u25CF \u786C\u4EF6\u7EA7\u5168\u72B6\u6001\u76D1\u542C\u4E2D (Raw Input \u6E38\u620F/\u6253\u5B57)"
-        : L"\u26A0 Raw Input \u672A\u542F\u52A8";
-    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, statusStr.c_str());
+    if (!app.input.isRawInputRegistered)
+        add(menu, Kind::Note, 0, L"键盘监听没有启动，小猫暂时看不到你打字");
     if (!app.isElevated && app.lastBlockedForegroundTime > 0.0 && nowSeconds() - app.lastBlockedForegroundTime < 600.0) {
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"⚠ 刚才的游戏以管理员权限运行，键盘被 Windows 拦截了");
+        add(menu, Kind::Note, 0, L"刚才的游戏以管理员权限运行，键盘被 Windows 拦截了");
+        add(menu, Kind::Row, CMD_RELAUNCH_ADMIN, L"以管理员身份重新启动");
     }
+    add(menu, Kind::Stats, 0, grouped(app.input.totalKeystrokesToday) + L"\tKPM " + std::to_wstring(app.input.currentKPM()) +
+                              L" · 摸猫 " + std::to_wstring(app.physics.totalPetSessions) + L" 次");
 
-    std::wstring stats = L"\u4ECA\u65E5\u51FB\u952E " + std::to_wstring(app.input.totalKeystrokesToday)
-        + L"  \u00B7  KPM " + std::to_wstring(app.input.currentKPM())
-        + L"  \u00B7  \u6478\u732B " + std::to_wstring(app.physics.totalPetSessions) + L" \u6B21";
-    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, stats.c_str());
+    const UINT busy = app.physics.ignoring() ? MF_GRAYED : 0;
+    add(menu, Kind::Tile, CMD_TREAT, L"喂零食", busy | (app.physics.feeding() ? MF_GRAYED : 0), (unsigned)PetControl::Treat);
+    add(menu, Kind::Tile, CMD_TOGGLE_SLEEP, app.physics.resting() ? L"晚上猫熬人" : L"白天不熬猫", busy,
+        (unsigned)(app.physics.resting() ? PetControl::Wake : PetControl::Sleep));
+    add(menu, Kind::Tile, CMD_MUSIC, L"听音乐", busy | on(app.physics.listening()) | (app.physics.resting() ? MF_GRAYED : 0),
+        (unsigned)PetControl::Music);
+
+    const DeskMode mode = settings.deskMode();
+    add(menu, Kind::Segment, CMD_AUTO_DESK, L"自动", on(mode == DeskMode::Auto));
+    add(menu, Kind::Segment, CMD_KEYBOARD_MODE, L"键鼠", on(mode == DeskMode::Keyboard));
+    add(menu, Kind::Segment, CMD_TABLET_MODE, L"数位板", on(mode == DeskMode::Tablet));
+    add(menu, Kind::Segment, CMD_ARCADE_MODE, L"摇杆", on(mode == DeskMode::Arcade));
+    if (settings.tabletMode) add(menu, Kind::Row, CMD_CLEAR_TABLET, L"清空画板");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
-    AppendMenuW(menu, MF_STRING, CMD_TOGGLE_VISIBLE, app.isVisible ? L"\u9690\u85CF\u5C0F\u732B" : L"\u663E\u793A\u5C0F\u732B");
-    UINT actionFlags = app.physics.ignoring() ? MF_GRAYED : 0;
-    AppendMenuW(menu, MF_STRING | actionFlags, CMD_TOGGLE_SLEEP, app.physics.resting() ? L"晚上猫熬人" : L"白天不熬猫");
-    AppendMenuW(menu, MF_STRING | (app.settings.doubleClickWake ? MF_CHECKED : 0), CMD_TOGGLE_DOUBLE_CLICK_WAKE, L"双击猫头唤醒");
-    AppendMenuW(menu, MF_STRING | actionFlags | (app.physics.feeding() ? MF_GRAYED : 0), CMD_TREAT, L"喂零食");
-    UINT musicFlags = actionFlags | (app.physics.listening() ? MF_CHECKED : 0) | (app.physics.resting() ? MF_GRAYED : 0);
-    AppendMenuW(menu, MF_STRING | musicFlags, CMD_MUSIC, L"听音乐");
-    AppendMenuW(menu, MF_STRING, CMD_TOGGLE_CONTROLS, app.settings.showControls ? L"隐藏控件" : L"显示控件");
-    HMENU captureMenu = CreatePopupMenu();
-    AppendMenuW(captureMenu, MF_STRING | (app.settings.greenScreenCapture ? 0 : MF_CHECKED),
-                CMD_CAPTURE_TRANSPARENT, L"透明窗口（WGC）");
-    AppendMenuW(captureMenu, MF_STRING | (app.settings.greenScreenCapture ? MF_CHECKED : 0),
-                CMD_CAPTURE_GREEN, L"绿幕窗口（色度键）");
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)captureMenu, L"直播采集");
-    AppendMenuW(menu, MF_STRING | (app.settings.fullClickThrough ? MF_CHECKED : 0), CMD_TOGGLE_CLICKTHROUGH, L"\u5B8C\u5168\u9F20\u6807\u7A7F\u900F (Ctrl+Alt+Shift+P / \u6309\u4F4FAlt\u53EF\u53F3\u952E)");
-    AppendMenuW(menu, MF_STRING | (app.settings.alwaysOnTop ? MF_CHECKED : 0), CMD_TOGGLE_TOPMOST, L"\u7A97\u53E3\u7F6E\u9876\u663E\u793A");
-    AppendMenuW(menu, MF_STRING | (isAutoStartEnabled() ? MF_CHECKED : 0), CMD_TOGGLE_AUTOSTART, L"\u5F00\u673A\u81EA\u52A8\u542F\u52A8");
-    if (app.isElevated) {
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"\u2713 \u5DF2\u4EE5\u7BA1\u7406\u5458\u8EAB\u4EFD\u8FD0\u884C\uFF08\u7BA1\u7406\u5458\u6743\u9650\u6E38\u620F\u7684\u952E\u76D8\u4E5F\u80FD\u76D1\u542C\uFF09");
-    } else {
-        AppendMenuW(menu, MF_STRING, CMD_RELAUNCH_ADMIN, L"\u4EE5\u7BA1\u7406\u5458\u8EAB\u4EFD\u91CD\u65B0\u542F\u52A8\uFF08\u6E38\u620F\u91CC\u952E\u76D8\u6CA1\u53CD\u5E94\u65F6\u70B9\u8FD9\u91CC\uFF09");
+    HMENU look = CreatePopupMenu();
+    const auto coat = [&](CatCoatTheme value, UINT cmd, const wchar_t* name) { add(look, Kind::Choice, cmd, name, on(settings.coatTheme == value)); };
+    add(look, Kind::Caption, 0, L"皮肤");
+    coat(CatCoatTheme::ClassicBlack, CMD_COAT_BLACK, L"经典小黑猫（原版）");
+    coat(CatCoatTheme::Siamese, CMD_COAT_SIAMESE, L"挖煤暹罗猫");
+    coat(CatCoatTheme::Shorthair, CMD_COAT_SHORTHAIR, L"美短（银虎斑加白）");
+    coat(CatCoatTheme::OrangeWhite, CMD_COAT_ORANGE_WHITE, L"橘白猫");
+    coat(CatCoatTheme::OrcaCat, CMD_COAT_ORCA_CAT, L"虎鲸猫");
+    coat(CatCoatTheme::DopeyCat, CMD_COAT_DOPEY_CAT, L"呆猫");
+
+    struct Chip { int value; UINT cmd; const wchar_t* name; unsigned color; };
+    const auto chips = [&](const wchar_t* title, const std::vector<Chip>& list, int selected) {
+        std::wstring caption = title;
+        for (const Chip& c : list) if (c.value == selected) caption += std::wstring(L"\t") + c.name;
+        add(look, Kind::Caption, 0, caption);
+        for (const Chip& c : list) add(look, Kind::Swatch, c.cmd, c.name, on(c.value == selected), c.color);
+    };
+    chips(L"键盘配色", {{(int)KeyboardTheme::ClassicMilk, CMD_KB_MILK, L"经典奶白暖黄（原版）", 0xF7B329},
+                      {(int)KeyboardTheme::MidnightHacker, CMD_KB_HACKER, L"暗夜极客黑", 0x363840},
+                      {(int)KeyboardTheme::RetroCream, CMD_KB_RETRO, L"复古奶油灰", 0xE6E0D1},
+                      {(int)KeyboardTheme::DopeyBlue, CMD_KB_DOPEY, L"呆猫蓝紫", 0x9AADE9}}, (int)settings.activeKeyboardTheme());
+    const auto eye = [](EyeColorTheme theme) { return (unsigned)(CatRenderer::eyePrimary(theme).GetValue() & 0xFFFFFF); };
+    chips(L"瞳色", {{(int)EyeColorTheme::NeonChartreuse, CMD_EYE_LIME, L"经典荧光黄绿（原版）", eye(EyeColorTheme::NeonChartreuse)},
+                   {(int)EyeColorTheme::SiameseBlue, CMD_EYE_BLUE, L"暹罗宝石蓝", eye(EyeColorTheme::SiameseBlue)},
+                   {(int)EyeColorTheme::WarmAmber, CMD_EYE_AMBER, L"琥珀金瞳", eye(EyeColorTheme::WarmAmber)},
+                   {(int)EyeColorTheme::IceCyan, CMD_EYE_CYAN, L"冰晶浅蓝", eye(EyeColorTheme::IceCyan)},
+                   {(int)EyeColorTheme::SoftAmber, CMD_EYE_SOFT_AMBER, L"柔和琥珀", eye(EyeColorTheme::SoftAmber)},
+                   {(int)EyeColorTheme::ReferenceHazel, CMD_EYE_REFERENCE_HAZEL, L"淡金青绿", eye(EyeColorTheme::ReferenceHazel)}},
+          (int)settings.eyeTheme);
+    const auto size = [&](float value, UINT cmd, const wchar_t* name) {
+        add(look, Kind::Segment, cmd, name, on(std::fabs(settings.scale - value) < 0.05f));
+    };
+    add(look, Kind::Caption, 0, L"尺寸");
+    size(0.65f, CMD_SCALE_65, L"0.65");
+    size(0.85f, CMD_SCALE_85, L"0.85");
+    size(1.00f, CMD_SCALE_100, L"1.0");
+    size(1.25f, CMD_SCALE_125, L"1.25");
+    size(1.50f, CMD_SCALE_150, L"1.5");
+    add(look, Kind::Toggle, CMD_TOGGLE_HOLIDAY_OUTFITS, L"节日装扮", on(settings.holidayOutfits));
+    submenu(menu, look, L"装扮");
+
+    HMENU play = CreatePopupMenu();
+    add(play, Kind::Toggle, CMD_TOGGLE_BADGES, L"按键气泡", on(settings.showKeyBadges));
+    add(play, Kind::Toggle, CMD_TOGGLE_MOUSE_BADGES, L"鼠标点击气泡", on(settings.showMouseBadges));
+    add(play, Kind::Toggle, CMD_TOGGLE_KEY_LEGENDS, L"键盘字符", on(settings.showKeyLegends));
+    if (settings.coatTheme != CatCoatTheme::DopeyCat) {
+        add(play, Kind::Toggle, CMD_TOGGLE_FOOT, L"高速打字彩蛋（左脚和尾巴）", on(settings.footEasterEgg));
+        add(play, Kind::Toggle, CMD_TOGGLE_PET, L"摸头和摸背闭眼互动", on(settings.petInteraction));
     }
-    AppendMenuW(menu, MF_STRING | (app.settings.runAsAdmin ? MF_CHECKED : 0), CMD_TOGGLE_RUN_AS_ADMIN, L"\u6BCF\u6B21\u542F\u52A8\u90FD\u4EE5\u7BA1\u7406\u5458\u8EAB\u4EFD\u8FD0\u884C");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    add(play, Kind::Toggle, CMD_TOGGLE_DOUBLE_CLICK_WAKE, L"双击猫头唤醒", on(settings.doubleClickWake));
+    add(play, Kind::Row, CMD_DEMO_BURST, L"演示打字动画", busy);
+    submenu(menu, play, L"互动和气泡");
 
-    AppendMenuW(menu, MF_STRING | (app.settings.showKeyBadges ? MF_CHECKED : 0), CMD_TOGGLE_BADGES, L"\u663E\u793A\u6309\u952E\u6C14\u6CE1 ([S] [W] [\u21E7])");
-    AppendMenuW(menu, MF_STRING | (app.settings.showMouseBadges ? MF_CHECKED : 0), CMD_TOGGLE_MOUSE_BADGES, L"\u663E\u793A\u9F20\u6807\u70B9\u51FB\u6C14\u6CE1 ([\u5DE6\u952E] [\u53F3\u952E])");
-    AppendMenuW(menu, MF_STRING | (app.settings.showKeyLegends ? MF_CHECKED : 0), CMD_TOGGLE_KEY_LEGENDS, L"\u663E\u793A\u952E\u76D8\u5B57\u7B26");
-    if (app.settings.coatTheme != CatCoatTheme::DopeyCat) {
-        AppendMenuW(menu, MF_STRING | (app.settings.footEasterEgg ? MF_CHECKED : 0), CMD_TOGGLE_FOOT, L"高速打字彩蛋（左脚和尾巴）");
-        AppendMenuW(menu, MF_STRING | (app.settings.petInteraction ? MF_CHECKED : 0), CMD_TOGGLE_PET, L"\u6478\u5934/\u6478\u80CC\u95ED\u773C\u4E92\u52A8");
-    }
-    AppendMenuW(menu, MF_STRING | (app.settings.holidayOutfits ? MF_CHECKED : 0), CMD_TOGGLE_HOLIDAY_OUTFITS, L"节日装扮");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    HMENU window = CreatePopupMenu();
+    add(window, Kind::Toggle, CMD_TOGGLE_CONTROLS, L"显示控件", on(settings.showControls));
+    add(window, Kind::Toggle, CMD_TOGGLE_TOPMOST, L"窗口置顶", on(settings.alwaysOnTop));
+    add(window, Kind::Toggle, CMD_TOGGLE_CLICKTHROUGH, L"完全鼠标穿透", on(settings.fullClickThrough));
+    add(window, Kind::Caption, 0, L"按 Ctrl+Alt+Shift+P 切换，按住 Alt 可右键");
+    AppendMenuW(window, MF_SEPARATOR, 0, nullptr);
+    add(window, Kind::Caption, 0, L"直播采集");
+    add(window, Kind::Choice, CMD_CAPTURE_TRANSPARENT, L"透明窗口（WGC）", on(!settings.greenScreenCapture));
+    add(window, Kind::Choice, CMD_CAPTURE_GREEN, L"绿幕窗口（色度键）", on(settings.greenScreenCapture));
+    AppendMenuW(window, MF_SEPARATOR, 0, nullptr);
+    add(window, Kind::Row, CMD_RESET_POS, L"重置位置到右下角");
+    submenu(menu, window, L"窗口和直播");
 
-    // Cat Coat Skin submenu
-    HMENU coatMenu = CreatePopupMenu();
-    AppendMenuW(coatMenu, MF_STRING | (app.settings.coatTheme == CatCoatTheme::ClassicBlack ? MF_CHECKED : 0), CMD_COAT_BLACK, L"\u7ECF\u5178\u5C0F\u9ED1\u732B (\u539F\u7248)");
-    AppendMenuW(coatMenu, MF_STRING | (app.settings.coatTheme == CatCoatTheme::Siamese ? MF_CHECKED : 0), CMD_COAT_SIAMESE, L"\u6316\u7164\u66B9\u7F57\u732B");
-    AppendMenuW(coatMenu, MF_STRING | (app.settings.coatTheme == CatCoatTheme::Shorthair ? MF_CHECKED : 0), CMD_COAT_SHORTHAIR, L"美短（银虎斑加白）");
-    AppendMenuW(coatMenu, MF_STRING | (app.settings.coatTheme == CatCoatTheme::OrangeWhite ? MF_CHECKED : 0), CMD_COAT_ORANGE_WHITE, L"橘白猫");
-    AppendMenuW(coatMenu, MF_STRING | (app.settings.coatTheme == CatCoatTheme::OrcaCat ? MF_CHECKED : 0), CMD_COAT_ORCA_CAT, L"虎鲸猫");
-    AppendMenuW(coatMenu, MF_STRING | (app.settings.coatTheme == CatCoatTheme::DopeyCat ? MF_CHECKED : 0), CMD_COAT_DOPEY_CAT, L"呆猫");
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)coatMenu, L"\u732B\u54AA\u76AE\u80A4");
-
-    AppendMenuW(menu, MF_STRING | (app.settings.autoDeskMode ? MF_CHECKED : 0),
-                CMD_AUTO_DESK, L"自动识别绘画窗口和文字输入");
-    AppendMenuW(menu, MF_STRING | (app.settings.deskMode() == DeskMode::Keyboard ? MF_CHECKED : 0),
-                CMD_KEYBOARD_MODE, L"键鼠模式");
-    AppendMenuW(menu, MF_STRING | (app.settings.deskMode() == DeskMode::Tablet ? MF_CHECKED : 0),
-                CMD_TABLET_MODE, L"数位板模式");
-    AppendMenuW(menu, MF_STRING | (app.settings.arcadeMode ? MF_CHECKED : 0),
-                CMD_ARCADE_MODE, L"街机摇杆模式");
-    if (app.settings.tabletMode)
-        AppendMenuW(menu, MF_STRING, CMD_CLEAR_TABLET, L"清空画板");
-
-    // Keyboard Theme submenu
-    HMENU kbMenu = CreatePopupMenu();
-    const auto keyboard = app.settings.activeKeyboardTheme();
-    AppendMenuW(kbMenu, MF_STRING | (keyboard == KeyboardTheme::ClassicMilk ? MF_CHECKED : 0), CMD_KB_MILK, L"\u7ECF\u5178\u5976\u767D\u6696\u9EC4 (\u539F\u7248)");
-    AppendMenuW(kbMenu, MF_STRING | (keyboard == KeyboardTheme::MidnightHacker ? MF_CHECKED : 0), CMD_KB_HACKER, L"\u6697\u591C\u6781\u5BA2\u9ED1");
-    AppendMenuW(kbMenu, MF_STRING | (keyboard == KeyboardTheme::RetroCream ? MF_CHECKED : 0), CMD_KB_RETRO, L"\u590D\u53E4\u5976\u6CB9\u7070");
-    AppendMenuW(kbMenu, MF_STRING | (keyboard == KeyboardTheme::DopeyBlue ? MF_CHECKED : 0), CMD_KB_DOPEY, L"呆猫蓝紫");
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)kbMenu, L"\u952E\u76D8\u914D\u8272");
-
-    // Eye Color submenu
-    HMENU eyeMenu = CreatePopupMenu();
-    AppendMenuW(eyeMenu, MF_STRING | (app.settings.eyeTheme == EyeColorTheme::NeonChartreuse ? MF_CHECKED : 0), CMD_EYE_LIME, L"\u7ECF\u5178\u8367\u5149\u9EC4\u7EFF (\u539F\u7248)");
-    AppendMenuW(eyeMenu, MF_STRING | (app.settings.eyeTheme == EyeColorTheme::SiameseBlue ? MF_CHECKED : 0), CMD_EYE_BLUE, L"\u66B9\u7F57\u5B9D\u77F3\u84DD");
-    AppendMenuW(eyeMenu, MF_STRING | (app.settings.eyeTheme == EyeColorTheme::WarmAmber ? MF_CHECKED : 0), CMD_EYE_AMBER, L"\u7425\u73C0\u91D1\u77B3");
-    AppendMenuW(eyeMenu, MF_STRING | (app.settings.eyeTheme == EyeColorTheme::IceCyan ? MF_CHECKED : 0), CMD_EYE_CYAN, L"\u51B0\u6676\u6D45\u84DD");
-    AppendMenuW(eyeMenu, MF_STRING | (app.settings.eyeTheme == EyeColorTheme::SoftAmber ? MF_CHECKED : 0), CMD_EYE_SOFT_AMBER, L"柔和琥珀");
-    AppendMenuW(eyeMenu, MF_STRING | (app.settings.eyeTheme == EyeColorTheme::ReferenceHazel ? MF_CHECKED : 0), CMD_EYE_REFERENCE_HAZEL, L"淡金青绿");
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)eyeMenu, L"\u77B3\u8272\u5207\u6362");
-
-    // Scale submenu
-    HMENU scaleMenu = CreatePopupMenu();
-    auto chk = [&](float v) -> UINT { return std::fabs(app.settings.scale - v) < 0.05f ? MF_CHECKED : 0; };
-    AppendMenuW(scaleMenu, MF_STRING | chk(0.65f), CMD_SCALE_65,  L"\u8FF7\u4F60 (0.65x)");
-    AppendMenuW(scaleMenu, MF_STRING | chk(0.85f), CMD_SCALE_85,  L"\u504F\u5C0F (0.85x)");
-    AppendMenuW(scaleMenu, MF_STRING | chk(1.00f), CMD_SCALE_100, L"\u6807\u51C6 (1.0x)");
-    AppendMenuW(scaleMenu, MF_STRING | chk(1.25f), CMD_SCALE_125, L"\u504F\u5927 (1.25x)");
-    AppendMenuW(scaleMenu, MF_STRING | chk(1.50f), CMD_SCALE_150, L"\u8D85\u5927 (1.5x)");
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)scaleMenu, L"\u5C3A\u5BF8\u5927\u5C0F");
+    HMENU system = CreatePopupMenu();
+    add(system, Kind::Toggle, CMD_TOGGLE_AUTOSTART, L"开机自动启动", on(isAutoStartEnabled()));
+    // Switching this on restarts the app, so the menu has to close first (payload 1).
+    add(system, Kind::Toggle, CMD_TOGGLE_RUN_AS_ADMIN, L"每次都以管理员身份启动", on(settings.runAsAdmin), 1);
+    if (app.isElevated) add(system, Kind::Row, 0, L"已经以管理员身份运行", MF_GRAYED);
+    else add(system, Kind::Row, CMD_RELAUNCH_ADMIN, L"以管理员身份重新启动\t游戏没反应时");
+    AppendMenuW(system, MF_SEPARATOR, 0, nullptr);
+    add(system, Kind::Row, CMD_CHECK_UPDATE, L"前往 GitHub 检查更新\t" SACHICAT_VERSION_W);
+    submenu(menu, system, L"系统");
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING | actionFlags, CMD_DEMO_BURST, L"\u6F14\u793A\u6253\u5B57\u52A8\u753B");
-    AppendMenuW(menu, MF_STRING, CMD_RESET_POS, L"\u91CD\u7F6E\u4F4D\u7F6E\u5230\u53F3\u4E0B\u89D2");
-    std::wstring checkLabel = L"检查更新（前往 GitHub 发布页）· SachiCat v" SACHICAT_VERSION_W;
-    AppendMenuW(menu, MF_STRING, CMD_CHECK_UPDATE, checkLabel.c_str());
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, CMD_QUIT, L"\u9000\u51FA SachiCat");
+    add(menu, Kind::Half, CMD_TOGGLE_VISIBLE, app.isVisible ? L"隐藏小猫" : L"显示小猫");
+    add(menu, Kind::Half, CMD_QUIT, L"退出 SachiCat");
+    return menu;
+}
 
-    HWND menuOwner = app.menuOwnerHwnd ? app.menuOwnerHwnd : app.hwnd;
-    SetForegroundWindow(menuOwner);
-    UINT cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screenPt.x, screenPt.y, 0, menuOwner, nullptr);
-    PostMessageW(menuOwner, WM_NULL, 0, 0);
-    DestroyMenu(menu);
-    runCommand(app, cmd);
+void showContextMenu(AppState& app, POINT screenPt) {
+    app.previousClick = ClickTarget::None;
+    const UINT cmd = catmenu::Popup::track(
+        app.menuOwnerHwnd ? app.menuOwnerHwnd : app.hwnd, screenPt,
+        [&]() -> const ui::Theme& { return ui::themeFor(currentOutfit(app)); },
+        [&] { return buildMenu(app); },
+        [&](UINT id) { runCommand(app, id); });
+    if (cmd) runCommand(app, cmd);
 }
 
 void stopListening(AppState& app) {
@@ -855,7 +874,7 @@ void runCommand(AppState& app, UINT cmd) {
         case CMD_TOGGLE_HOLIDAY_OUTFITS:
             app.settings.holidayOutfits = !app.settings.holidayOutfits;
             app.settings.saveToRegistry();
-            app.nextHousekeepingTime = 0.0; // dress or undress on the next frame
+            app.physics.outfit = currentOutfit(app); // dress or undress right away, also while the menu is open
             break;
         case CMD_COAT_BLACK:
             app.settings.coatTheme = CatCoatTheme::ClassicBlack;
