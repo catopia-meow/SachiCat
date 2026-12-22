@@ -12,20 +12,33 @@ namespace Outfits {
 inline bool onHead(const CatPhysics& p) { return p.outfit == season::Outfit::SantaHat; }
 inline bool onNeck(const CatPhysics& p) { return p.outfit == season::Outfit::RedScarf; }
 
+/// How far the pompom or the scarf's end is from its rest: the swing from CatPhysics plus a light
+/// breeze. `roll` is how far the wearer is rolled over, in radians.
+inline Pt sway(const CatPhysics& p, float roll = 0.0f) {
+    const Pt swing = p.dangle().offset();
+    const float c = std::cos(roll), s = std::sin(roll);
+    return {swing.x * c + swing.y * s + 1.1f * std::sin(p.time * 1.7f), swing.y * c - swing.x * s};
+}
+
 /// Draws the hat with the middle of its brim at the origin. `side` is where the tip hangs:
 /// 1 for the viewer's left, -1 for the right, in between while the cat turns around.
-inline void santaHat(Gdiplus::Graphics& g, float side, float sway) {
+inline void santaHat(Gdiplus::Graphics& g, float side, Pt sway) {
     using namespace Gdiplus;
     const float k = (1.0f + side) * 0.5f;
     const float upright = 15.0f * (1.0f - std::abs(side));
-    const PointF tip(-29.0f * side + sway, -12.0f - upright);
+    const PointF tip(-29.0f * side + sway.x, -12.0f - upright + sway.y);
     // The outer edge climbs over the bend; the inner edge runs back under it. Turning swaps them.
     const PointF outer[] = {{18, 0}, {18, -19}, {4, -38}, {-12, -34}, {-22, -31.5f}, {-28, -23}};
     const PointF inner[] = {{18, 0}, {18, -7}, {16, -13}, {16, -18}, {19, -21}, {24, -20}};
+    // The felt bends more towards the tip, and the brim stays put.
+    const float bend[] = {0, 0, 0.12f, 0.35f, 0.62f, 0.9f};
     PointF right[6], left[6];
     for (int i = 0; i < 6; ++i) {
         right[i] = {outer[i].X * k + inner[i].X * (1 - k), outer[i].Y * k + inner[i].Y * (1 - k)};
         left[i] = {-inner[i].X * k - outer[i].X * (1 - k), inner[i].Y * k + outer[i].Y * (1 - k)};
+        const PointF pull(sway.x * bend[i], sway.y * bend[i]);
+        right[i] = right[i] + pull;
+        left[i] = left[i] + pull;
     }
 
     const auto state = g.Save();
@@ -60,7 +73,7 @@ inline void santaHat(Gdiplus::Graphics& g, float side, float sway) {
 
 /// Draws a scarf hanging in a curve from (-halfWidth, 0) to (halfWidth, 0), with one end in front.
 /// `front` fades that end and the knot out as the cat turns its back.
-inline void redScarf(Gdiplus::Graphics& g, float halfWidth, float dip, float front, float sway) {
+inline void redScarf(Gdiplus::Graphics& g, float halfWidth, float dip, float front, Pt sway) {
     using namespace Gdiplus;
     const Color dark(255, 150, 20, 32), red(255, 212, 42, 48), gold(255, 244, 196, 92);
     auto round = [](Pen& pen) {
@@ -72,8 +85,8 @@ inline void redScarf(Gdiplus::Graphics& g, float halfWidth, float dip, float fro
     if (front > 0.05f) {
         const auto state = g.Save();
         g.TranslateTransform(knotX, knotY);
-        g.RotateTransform(7.0f + sway * 2.0f);
-        g.ScaleTransform(front, 1.0f);
+        g.RotateTransform(7.0f - std::atan(sway.x / 31.0f) * 57.2957795f);
+        g.ScaleTransform(front, 1.0f + sway.y * 0.012f);
         const PointF end[] = {{-6.0f, 0}, {6.0f, 0}, {8.0f, 31.0f}, {-8.0f, 31.0f}};
         SolidBrush cloth(red), trim(gold);
         Pen edge(dark, 1.2f), fringe(red, 2.2f);
@@ -113,17 +126,18 @@ inline void wearOnNeck(Gdiplus::Graphics& g, Pt head, const CatPhysics& p) {
     g.TranslateTransform(head.x - profile * 6.0f, head.y + 36.0f);
     g.RotateTransform((p.headTilt.value * 0.5f + p.bodyTilt.value * 0.5f) * 57.2957795f);
     redScarf(g, 41.0f + 7.0f * fullness - 6.0f * profile, 13.0f - 6.0f * back,
-             1.0f - CatPhysics::ease(turn / 0.45f), std::sin(p.time * 1.7f));
+             1.0f - CatPhysics::ease(turn / 0.45f), sway(p));
     g.Restore(state);
 }
 
 /// Call with the graphics origin at the head centre and the head tilt applied.
-inline void wear(Gdiplus::Graphics& g, const CatPhysics& p, float crownY, float scale, float yawShift = 0.0f) {
+inline void wear(Gdiplus::Graphics& g, const CatPhysics& p, float crownY, float scale, float yawShift = 0.0f,
+                 float roll = 0.0f) {
     if (!onHead(p)) return;
     const auto state = g.Save();
     g.TranslateTransform(yawShift, crownY);
     g.ScaleTransform(scale, scale);
-    santaHat(g, std::cos(p.turnAway() * 3.14159265f), 1.1f * std::sin(p.time * 1.7f));
+    santaHat(g, std::cos(p.turnAway() * 3.14159265f), sway(p, roll));
     g.Restore(state);
 }
 

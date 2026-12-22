@@ -23,18 +23,36 @@ inline Gdiplus::Color faded(Gdiplus::Color c, float alpha) {
     return Gdiplus::Color((BYTE)(c.GetA() * alpha + 0.5f), c.GetR(), c.GetG(), c.GetB());
 }
 
-inline float text(Gdiplus::Graphics& g, const std::wstring& value, float x, float y, float size, Gdiplus::Color color,
-                  bool bold = false, Align align = Align::Left, float alpha = 1.0f) {
+/// Text without a solid colour behind it. Whole-pixel offsets keep its strokes from spreading over two rows.
+inline void floatingText(Gdiplus::Graphics& g, const std::wstring& value, float x, float y, float size, Gdiplus::Color ink,
+                         bool bold = false, Align align = Align::Left) {
     using namespace Gdiplus;
     const Font& font = CatRenderer::cachedFont(L"Microsoft YaHei UI", size, bold ? FontStyleBold : FontStyleRegular);
     const StringFormat* format = StringFormat::GenericTypographic();
     RectF box;
     g.MeasureString(value.c_str(), -1, &font, PointF(0, 0), format, &box);
-    SolidBrush brush(faded(color, alpha));
     if (align == Align::Center) x -= box.Width * 0.5f;
     if (align == Align::Right) x -= box.Width;
+    SolidBrush brush(ink);
+    const PixelOffsetMode offset = g.GetPixelOffsetMode();
+    g.SetPixelOffsetMode(PixelOffsetModeNone);
     g.DrawString(value.c_str(), -1, &font, PointF(x, y), format, &brush);
-    return box.Width;
+    g.SetPixelOffsetMode(offset);
+}
+
+/// Text whose line starts at `y`. A Graphics set to ClearType (the window on screen) gets the interface's sharp text,
+/// for which `back` is the solid colour behind it. Pictures to share get grey edges, which look right on any screen.
+inline void text(Gdiplus::Graphics& g, const std::wstring& value, float x, float y, float size, Gdiplus::Color ink, Gdiplus::Color back,
+                 bool bold = false, Align align = Align::Left) {
+    using namespace Gdiplus;
+    if (g.GetTextRenderingHint() == TextRenderingHintClearTypeGridFit) {
+        const ui::Text sharp(g, size, bold);
+        const SizeF box = sharp.measure(value);
+        const float left = align == Align::Center ? x - box.Width * 0.5f : (align == Align::Right ? x - box.Width : x);
+        sharp.draw(value, ink, back, RectF(left, y, box.Width, box.Height));
+        return;
+    }
+    floatingText(g, value, x, y, size, ink, bold, align);
 }
 
 inline void rounded(Gdiplus::Graphics& g, float x, float y, float w, float h, float radius, Gdiplus::Color color) {
@@ -114,13 +132,13 @@ inline void chart(Gdiplus::Graphics& g, const ui::Theme& theme, const Tracker& t
     const auto barName = [&](int i) {
         return page == Page::Day ? std::to_wstring(i) + L" 点" : dateText(first + i, true);
     };
-    text(g, page == Page::Day ? L"每小时击键" : L"每天击键", ChartLeft, ChartTop - 34, 12, theme.text, true);
+    text(g, page == Page::Day ? L"每小时击键" : L"每天击键", ChartLeft, ChartTop - 34, 12, theme.text, theme.panel, true);
     if (values[best] > 0) {
         const int shown = hovered >= 0 && hovered < count ? hovered : best;
         const std::wstring label = (shown == best ? L"最忙 " : L"") + barName(shown) + L" · " + grouped(values[shown]) + L" 次";
-        text(g, label, ChartLeft + ChartWidth, ChartTop - 34, 12, theme.subtext, false, Align::Right);
+        text(g, label, ChartLeft + ChartWidth, ChartTop - 34, 12, theme.subtext, theme.panel, false, Align::Right);
     } else {
-        text(g, L"还没有分时记录", ChartLeft + ChartWidth * 0.5f, ChartTop + 34, 12, theme.subtext, false, Align::Center);
+        text(g, L"还没有分时记录", ChartLeft + ChartWidth * 0.5f, ChartTop + 34, 12, theme.subtext, theme.panel, false, Align::Center);
     }
 
     const float slot = ChartWidth / count;
@@ -142,19 +160,19 @@ inline void chart(Gdiplus::Graphics& g, const ui::Theme& theme, const Tracker& t
     for (int i = 0; i < count; ++i) {
         if (page == Page::Day && i % 6 != 0) continue;
         const std::wstring label = page == Page::Day ? std::to_wstring(i) : weekdays[i];
-        text(g, label, ChartLeft + slot * (i + 0.5f), ChartTop + ChartHeight + 6, 10.5f, theme.subtext, false, Align::Center);
+        text(g, label, ChartLeft + slot * (i + 0.5f), ChartTop + ChartHeight + 6, 10.5f, theme.subtext, theme.panel, false, Align::Center);
     }
 }
 
 inline void stat(Gdiplus::Graphics& g, const ui::Theme& theme, float x, const wchar_t* label, const std::wstring& value) {
     rounded(g, x, 222, 112, 56, 11, theme.raised);
-    text(g, label, x + 12, 230, 11, theme.subtext);
-    text(g, value, x + 12, 246, 18, theme.text, true);
+    text(g, label, x + 12, 230, 11, theme.subtext, theme.raised);
+    text(g, value, x + 12, 246, 18, theme.text, theme.raised, true);
 }
 
 inline void footer(Gdiplus::Graphics& g, const ui::Theme& theme) {
-    text(g, L"SachiCat", 24, 474, 10.5f, theme.subtext, true);
-    text(g, L"只统计次数，不记录按键内容", 376, 474, 10.5f, theme.subtext, false, Align::Right);
+    text(g, L"SachiCat", 24, 474, 10.5f, theme.subtext, theme.panel, true);
+    text(g, L"只统计次数，不记录按键内容", 376, 474, 10.5f, theme.subtext, theme.panel, false, Align::Right);
 }
 
 inline void report(Gdiplus::Graphics& g, const ui::Theme& theme, const Tracker& tracker, const CatSettings& settings, const CatPhysics& cat, Page page, int back, int hovered) {
@@ -162,23 +180,23 @@ inline void report(Gdiplus::Graphics& g, const ui::Theme& theme, const Tracker& 
     const int32_t first = daily ? tracker.today.serial - back : weekStart(tracker.today.serial) - 7 * back;
     const int days = daily ? 1 : 7;
     const Summary now = summarize(tracker, first, days);
-    text(g, daily ? L"打字日报" : L"打字周报", 24, 20, 20, theme.text, true);
+    text(g, daily ? L"打字日报" : L"打字周报", 24, 20, 20, theme.text, theme.panel, true);
     text(g, daily ? dateText(first, true) : dateText(first, false) + L" – " + dateText(first + 6, false),
-         376, 26, 12, theme.subtext, false, Align::Right);
+         376, 26, 12, theme.subtext, theme.panel, false, Align::Right);
 
-    text(g, daily ? (back == 0 ? L"今天敲了" : L"这天敲了") : (back == 0 ? L"这周敲了" : L"上周敲了"), 24, 78, 13, theme.subtext);
+    text(g, daily ? (back == 0 ? L"今天敲了" : L"这天敲了") : (back == 0 ? L"这周敲了" : L"上周敲了"), 24, 78, 13, theme.subtext, theme.panel);
     const std::wstring number = grouped(now.keys);
-    text(g, number, 24, 96, number.size() > 7 ? 32.0f : 40.0f, theme.text, true);
-    text(g, L"次键盘", 24, 151, 13, theme.subtext);
+    text(g, number, 24, 96, number.size() > 7 ? 32.0f : 40.0f, theme.text, theme.panel, true);
+    text(g, L"次键盘", 24, 151, 13, theme.subtext, theme.panel);
     // Compare with the period before it only when that period was recorded and is complete.
     const int32_t previous = first - days;
     const Summary before = summarize(tracker, previous, days);
     if (back > 0 && previous >= tracker.oldestDay() && before.keys > 0) {
         const int change = now.keys - before.keys;
         const std::wstring than = daily ? L"比前一天" : L"比前一周";
-        text(g, change == 0 ? than + L"一样多" : than + (change > 0 ? L"多 " : L"少 ") + grouped(std::abs(change)), 24, 177, 12, theme.subtext);
+        text(g, change == 0 ? than + L"一样多" : than + (change > 0 ? L"多 " : L"少 ") + grouped(std::abs(change)), 24, 177, 12, theme.subtext, theme.panel);
     } else if (before.keys > 0) {
-        text(g, (daily ? L"昨天 " : L"上周 ") + grouped(before.keys), 24, 177, 12, theme.subtext);
+        text(g, (daily ? L"昨天 " : L"上周 ") + grouped(before.keys), 24, 177, 12, theme.subtext, theme.panel);
     }
     portrait(g, settings, cat, 196, 58, 180, 148);
 
@@ -188,22 +206,22 @@ inline void report(Gdiplus::Graphics& g, const ui::Theme& theme, const Tracker& 
     stat(g, theme, 264, L"喂零食", grouped(now.treats) + L" 次");
 
     chart(g, theme, tracker, page, first, hovered);
-    text(g, daily ? catRemark(now.keys) : catRemark(now.activeDays ? now.keys / now.activeDays : 0), 24, 446, 12.5f, theme.text);
+    text(g, daily ? catRemark(now.keys) : catRemark(now.activeDays ? now.keys / now.activeDays : 0), 24, 446, 12.5f, theme.text, theme.panel);
     footer(g, theme);
 }
 
 inline void achievements(Gdiplus::Graphics& g, const ui::Theme& theme, const Tracker& tracker) {
     using namespace Gdiplus;
-    text(g, L"好感与成就", 24, 20, 20, theme.text, true);
-    text(g, L"已解锁 " + std::to_wstring(tracker.unlockedCount()) + L" / " + std::to_wstring(AchievementCount), 376, 26, 12, theme.subtext, false, Align::Right);
+    text(g, L"好感与成就", 24, 20, 20, theme.text, theme.panel, true);
+    text(g, L"已解锁 " + std::to_wstring(tracker.unlockedCount()) + L" / " + std::to_wstring(AchievementCount), 376, 26, 12, theme.subtext, theme.panel, false, Align::Right);
     const int level = tracker.level();
-    text(g, levelTitle(tracker), 24, 60, 24, theme.text, true);
+    text(g, levelTitle(tracker), 24, 60, 24, theme.text, theme.panel, true);
     const std::wstring next = level == LevelCount ? L"好感 " + grouped(tracker.affection())
         : L"还差 " + grouped(Levels[level].points - tracker.affection()) + L" 点到 Lv." + std::to_wstring(level + 1);
-    text(g, next, 376, 71, 12, theme.subtext, false, Align::Right);
+    text(g, next, 376, 71, 12, theme.subtext, theme.panel, false, Align::Right);
     rounded(g, 24, 100, 352, 8, 4, theme.line);
     rounded(g, 24, 100, std::max(8.0f, 352 * tracker.levelFraction()), 8, 4, theme.accent);
-    text(g, L"打字、摸猫、喂零食都会涨好感，每天有上限。连续陪伴 " + std::to_wstring(tracker.currentStreak()) + L" 天。", 24, 118, 11.5f, theme.subtext);
+    text(g, L"打字、摸猫、喂零食都会涨好感，每天有上限。连续陪伴 " + std::to_wstring(tracker.currentStreak()) + L" 天。", 24, 118, 11.5f, theme.subtext, theme.panel);
 
     for (int i = 0; i < AchievementCount; ++i) {
         const Achievement& item = Achievements[i];
@@ -224,13 +242,13 @@ inline void achievements(Gdiplus::Graphics& g, const ui::Theme& theme, const Tra
             if (!done) g.FillEllipse(&veil, -16.0f, -16.0f, 32.0f, 32.0f);
         }
         g.Restore(state);
-        text(g, item.title, x + 46, y + 7, 13, done ? theme.text : theme.subtext, true);
+        text(g, item.title, x + 46, y + 7, 13, done ? theme.text : theme.subtext, theme.raised, true);
         std::wstring detail = item.rule;
         if (done && item.reward != Accessory::None) detail = std::wstring(L"已获得") + accessoryName(item.reward);
-        text(g, detail, x + 46, y + 27, 10.5f, theme.subtext);
+        text(g, detail, x + 46, y + 27, 10.5f, theme.subtext, theme.raised);
         if (!done) {
             const int percent = (int)std::min<int64_t>(99, tracker.progressToward(item) * 100 / item.target);
-            text(g, std::to_wstring(percent) + L"%", x + 164, y + 9, 10.5f, theme.subtext, false, Align::Right);
+            text(g, std::to_wstring(percent) + L"%", x + 164, y + 9, 10.5f, theme.subtext, theme.raised, false, Align::Right);
         }
     }
     footer(g, theme);
@@ -240,7 +258,6 @@ inline void draw(Gdiplus::Graphics& g, const Tracker& tracker, const CatSettings
     using namespace Gdiplus;
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetPixelOffsetMode(PixelOffsetModeHighQuality);
-    g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
     const ui::Theme& theme = ui::themeFor(cat.outfit);
     if (page == Page::Achievements) achievements(g, theme, tracker);
     else report(g, theme, tracker, settings, cat, page, back, hovered);
@@ -268,8 +285,8 @@ inline void notice(Gdiplus::Graphics& g, const Notice& item, float age, const ui
     g.TranslateTransform(x + 23, y + 22);
     if (alpha > 0.6f) ProgressArt::paw(g, theme.accent);
     g.Restore(state);
-    text(g, item.title, x + 42, y + 6, 13, theme.text, true, Align::Left, alpha);
-    text(g, item.detail, x + 42, y + 24, 11, theme.subtext, false, Align::Left, alpha);
+    floatingText(g, item.title, x + 42, y + 6, 13, faded(theme.text, alpha), true);
+    floatingText(g, item.detail, x + 42, y + 24, 11, faded(theme.subtext, alpha));
 }
 
 } // namespace ReportCard

@@ -65,7 +65,7 @@ enum DopeyArt {
             ctx.saveGState()
             ctx.translateBy(x: 0, y: 41)
             ctx.scaleBy(x: 0.92, y: 0.92)
-            Outfits.redScarf(ctx, halfWidth: 34, dip: 9, front: 1, sway: sin(p.time * 1.7))
+            Outfits.redScarf(ctx, halfWidth: 34, dip: 9, front: 1, sway: Outfits.sway(p))
             ctx.restoreGState()
         }
         Outfits.wear(ctx, p, crownY: -31, scale: 1.15)
@@ -122,7 +122,7 @@ enum DopeyArt {
         ctx.saveGState()
         ctx.translateBy(x: x, y: y)
         ctx.rotate(by: p.eggRoll)
-        Outfits.wear(ctx, p, crownY: -56, scale: 1.15)
+        Outfits.wear(ctx, p, crownY: -56, scale: 1.15, roll: p.eggRoll)
         ctx.restoreGState()
     }
 

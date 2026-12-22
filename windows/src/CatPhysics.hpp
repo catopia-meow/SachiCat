@@ -182,6 +182,40 @@ struct Spring2D {
     }
 };
 
+/// A small weight on a loose spring, such as a pompom. It lives in screen space, so it trails
+/// behind when its anchor moves for any reason and swings a few times once the anchor stops.
+struct Dangle {
+    void follow(Pt anchor, float dt) {
+        if (!hanging_) mass_ = Spring2D(anchor);
+        hanging_ = true;
+        mass_.setTarget(anchor);
+        mass_.step(dt, 100.0f, 4.6f);
+        const float speed = std::hypot(mass_.x.velocity, mass_.y.velocity);
+        if (speed > MaxSpeed) {
+            mass_.x.velocity *= MaxSpeed / speed;
+            mass_.y.velocity *= MaxSpeed / speed;
+        }
+        const Pt lag = {mass_.x.value - anchor.x, mass_.y.value - anchor.y};
+        const float distance = std::hypot(lag.x, lag.y);
+        if (distance > MaxLag) {
+            mass_.x.value = anchor.x + lag.x * MaxLag / distance;
+            mass_.y.value = anchor.y + lag.y * MaxLag / distance;
+        }
+    }
+
+    /// How far the weight is from where it would rest, easing towards a limit of about 20.
+    Pt offset() const {
+        const float x = mass_.x.value - mass_.x.target, y = mass_.y.value - mass_.y.target;
+        const float shorten = 1.0f / std::sqrt(1.0f + (x * x + y * y) / (22.0f * 22.0f));
+        return {x * shorten, y * shorten};
+    }
+
+private:
+    static constexpr float MaxSpeed = 380.0f, MaxLag = 44.0f;
+    Spring2D mass_;
+    bool hanging_ = false;
+};
+
 struct FloatingKeycap {
     std::wstring label;
     Pt position;
@@ -1134,6 +1168,8 @@ public:
             blinkTimer_ = 0.0f;
         }
 
+        hangClothes({windowRect.left / winScale, windowRect.top / winScale}, dt);
+
         // 7. Tail wag speed
         float kpmBoost = deskActive ? std::min(2.4f, (float)engine.currentKPM() / 160.0f) : 0.0f;
         float petBoost = std::max(petHeadIntensity, petBodyIntensity) * 1.4f;
@@ -1178,7 +1214,28 @@ public:
         }
     }
 
+    /// The Santa hat's pompom or the loose end of the scarf.
+    const Dangle& dangle() const { return dangle_; }
+
 private:
+    Dangle dangle_;
+
+    /// Moves the dangling part of the outfit along with the head and the window. The head follows
+    /// CatRenderer::headPosition without the breathing.
+    void hangClothes(Pt window, float dt) {
+        constexpr float Pi = 3.14159265f;
+        Pt anchor = {window.x + SeatAnchor.x + bodyShiftX.value + bodyTilt.value * 36.0f + headYaw.value * 7.5f
+                         + 21.0f * std::sin(turnAway_ * Pi),
+                     window.y + 126.0f + headOffsetY.value + headPitch.value * 4.8f - jumpLift};
+        if (outfit == season::Outfit::SantaHat) {
+            anchor.x += headYaw.value * 4.0f + 40.0f * std::sin(headTilt.value) - 29.0f * std::cos(turnAway_ * Pi);
+            anchor.y += headPitch.value * 2.0f - 29.0f * std::sin(headTilt.value) - 40.0f;
+        } else {
+            anchor.x -= 45.0f * std::sin((headTilt.value + bodyTilt.value) * 0.5f);
+        }
+        dangle_.follow(anchor, dt);
+    }
+
     IdleMotions idleMotions_;
     IdlePose idlePose_;
     float drowsiness_ = 0.0f;
