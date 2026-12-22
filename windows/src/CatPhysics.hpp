@@ -403,6 +403,9 @@ public:
         dopeyIdleTime_ = 0;
     }
 
+    bool quietCompanion = false; // STUB
+    bool startStretch() { return false; } // STUB
+
     void wakeUp() {
         sleeping_ = false;
         workSeconds_ = 0.0f;
@@ -434,7 +437,7 @@ public:
     }
 
     bool breakDue(float elapsed, const InputEngine& engine, double now, bool overControl) {
-        if (!usingDesk()) return false;
+        if (!usingDesk() || quietCompanion) return false;
         const bool working = engine.activelyUsed(now);
         if (working && !overControl) workSeconds_ += elapsed;
         return workSeconds_ >= workLimit_ ||
@@ -754,7 +757,7 @@ public:
         } else {
             typingSince_ = -1.0;
         }
-        const bool impatient = typing && now - typingSince_ > 60.0;
+        const bool impatient = typing && !quietCompanion && now - typingSince_ > 60.0;
         tailImpatience_ = dopey ? 0.0f : tailImpatience_ + ((impatient ? 1.0f : 0.0f) - tailImpatience_) * std::min(1.0f, dt * 6.0f);
         tailSlapTime_ = impatient || tailImpatience_ > 0.01f ? tailSlapTime_ + dt : 0.0f;
         const bool musicActive = listening() && !feeding() && !sulking;

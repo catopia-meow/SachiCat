@@ -686,6 +686,9 @@ final class CatPhysics {
         return (blend(a.rollDegrees,b.rollDegrees) * .pi / 180, blend(a.headDrop,b.headDrop))
     }
 
+    var quietCompanion = false // STUB
+    func startStretch() -> Bool { false } // STUB
+
     func wake() {
         sleeping = false
         workTime = 0
@@ -915,10 +918,10 @@ final class CatPhysics {
                 routineStarted = now
             }
         }
-        if pendingMeals > 0 && !working && now - lastInput >= Self.mealIdleSeconds {
+        if !quietCompanion && pendingMeals > 0 && !working && now - lastInput >= Self.mealIdleSeconds {
             offerTreat()
         }
-        guard automatic, usingDesk else { return }
+        guard automatic, usingDesk, !quietCompanion else { return }
         if working && !overControl { workTime += Double(min(rawDt, 0.10)) }
         let idle = now - max(routineStarted, max(lastInput, lastPetTime))
         let idleBreak = workTime < 25 * 60 && !working && idle >= Self.idleSeconds
@@ -1200,7 +1203,7 @@ final class CatPhysics {
         } else {
             typingSince = nil
         }
-        let impatient = typingSince.map { now - $0 > 60 } == true
+        let impatient = !quietCompanion && typingSince.map { now - $0 > 60 } == true
         let extraTyping = !dopey && desk && !tabletMode && !arcade && CatSettings.shared.footEasterEgg
         let footKey: PhysicalKey? = extraTyping ? recentFootKey.flatMap { now - $0.time < 0.20 ? $0.key : nil } : nil
         let tailKey: (key: PhysicalKey, time: CFTimeInterval)? = extraTyping && !impatient && tailImpatience <= 0.001

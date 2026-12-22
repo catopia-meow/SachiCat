@@ -19,6 +19,7 @@
 #include "DeskMode.hpp"
 #include "AudioBeat.hpp"
 #include "Stats.hpp"
+#include "Focus.hpp"
 #include <SachiVersion.h>
 
 #pragma comment(lib, "user32.lib")
@@ -112,6 +113,7 @@ struct AppState {
     InputEngine input;
     CatPhysics physics;
     AudioBeat audioBeat;
+    focus::Companion focus;
 
     bool isVisible = true;
     bool petPressed = false;
@@ -600,6 +602,7 @@ void showContextMenu(AppState& app, POINT screenPt) {
     AppendMenuW(menu, MF_STRING | actionFlags | (app.physics.feeding() ? MF_GRAYED : 0), CMD_TREAT, L"喂零食");
     UINT musicFlags = actionFlags | (app.physics.listening() ? MF_CHECKED : 0) | (app.physics.resting() ? MF_GRAYED : 0);
     AppendMenuW(menu, MF_STRING | musicFlags, CMD_MUSIC, L"听音乐");
+    app.focus.appendMenu(menu);
     AppendMenuW(menu, MF_STRING, CMD_TOGGLE_CONTROLS, app.settings.showControls ? L"隐藏控件" : L"显示控件");
     HMENU captureMenu = CreatePopupMenu();
     AppendMenuW(captureMenu, MF_STRING | (app.settings.greenScreenCapture ? 0 : MF_CHECKED),
@@ -727,6 +730,7 @@ void startMeal(AppState& app) {
 }
 
 void runCommand(AppState& app, UINT cmd) {
+    if (app.focus.run(cmd, nowSeconds(), app.physics)) return;
     if (app.physics.ignoring() &&
         (cmd == CMD_TOGGLE_SLEEP || cmd == CMD_TREAT || cmd == CMD_MUSIC || cmd == CMD_DEMO_BURST)) return;
 
@@ -1004,7 +1008,7 @@ void tickAndRender(AppState& app) {
     }
 
     bool overControl = hover != PetControl::None || app.heldControl != PetControl::None;
-    if (mealReady(app.pendingMeals, app.input, now)) startMeal(app);
+    if (!app.physics.quietCompanion && mealReady(app.pendingMeals, app.input, now)) startMeal(app);
     if (!app.settings.arcadeMode && app.physics.breakDue(dt, app.input, now, overControl)) {
         SYSTEMTIME local{};
         GetLocalTime(&local);
@@ -1091,6 +1095,7 @@ void tickAndRender(AppState& app) {
         if (app.settings.showControls && !(app.isDragging && app.settings.coatTheme == CatCoatTheme::DopeyCat)) {
             CatRenderer::drawControls(g, app.physics, app.settings, hover, app.heldControl, now - app.controlHoverSince > 0.46);
         }
+        if (!(app.isDragging && app.settings.coatTheme == CatCoatTheme::DopeyCat)) app.focus.draw(g, now);
     }
     if (app.settings.greenScreenCapture) {
         // BitBlt capture reads the redirected client area, which UpdateLayeredWindow does not paint.
@@ -1118,6 +1123,13 @@ void tickAndRender(AppState& app) {
     }
 }
 
+void updateFocus(AppState& app, double now) {
+    const focus::Notice notice = app.focus.update(now, app.physics, app.settings.arcadeMode);
+    if (!notice) return;
+    if (notice.chime) MessageBeep(MB_ICONASTERISK);
+    if (!app.isVisible) showTrayBalloon(app, notice.title.c_str(), notice.detail.c_str());
+}
+
 /// Renders at most once per FRAME_INTERVAL; called from both the main loop and WM_TIMER (the latter
 /// keeps the cat alive while a menu / message box runs its own modal loop).
 /// Adaptive frame pacing, like the Linux build: full 60fps only while something is happening.
@@ -1136,6 +1148,7 @@ double frameIntervalFor(const AppState& app, double now) {
 
 void renderIfDue(AppState& app) {
     double now = nowSeconds();
+    updateFocus(app, now); // before the frame check, so the timer also runs while the cat is hidden
     if (now < app.nextFrameTime) return;
     const double interval = frameIntervalFor(app, now);
     app.nextFrameTime = (now - app.nextFrameTime < interval) ? app.nextFrameTime + interval : now + interval;
@@ -1527,6 +1540,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     AppState app;
     g_app = &app;
     app.settings.loadFromRegistry();
+    app.focus.load();
     app.savedStats = stats::load();
     app.statsDay = app.savedStats.day;
     app.input.totalKeystrokesToday = app.savedStats.todayKeys;

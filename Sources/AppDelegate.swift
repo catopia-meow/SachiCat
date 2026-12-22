@@ -5,6 +5,7 @@ import QuartzCore
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var overlayWindow: OverlayWindow!
+    private var focus: FocusCompanion!
     private var renderTimer: Timer?
     private var lastFrameTime: CFTimeInterval = CACurrentMediaTime()
     private var observedKeyActivity: CFTimeInterval = 0
@@ -56,6 +57,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         updateDeskMode()
+        focus = FocusCompanion(physics: catView.physics)
+        catView.drawOverlay = { [weak self] ctx in self?.focus.draw(in: ctx) }
+        focus.onNotice = { [weak self] notice in
+            guard let self, !self.isPetVisible else { return }
+            self.showInMenuBar("\(notice.title)，\(notice.detail)")
+        }
+        focus.begin()
 
         // Wire dual-layer InputEngine -> CatPhysics
         let engine = InputEngine.shared
@@ -255,6 +263,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
     }
 
+    /// The cat is hidden, so its bubble cannot be seen: show the message beside the menu bar icon.
+    private func showInMenuBar(_ text: String) {
+        guard let button = statusItem.button else { return }
+        statusItem.length = NSStatusItem.variableLength
+        button.imagePosition = .imageLeading
+        button.title = " " + text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self, self.statusItem.button?.title == " " + text else { return }
+            self.statusItem.button?.title = ""
+            self.statusItem.length = NSStatusItem.squareLength
+        }
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.autoenablesItems = false
         menu.removeAllItems()
@@ -331,6 +352,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if action == .doubleClickWake { item.state = settings.doubleClickWake ? .on : .off }
             menu.addItem(item)
         }
+        menu.addItem(focus.menuItem())
         // Desk modes, listed the same way as the Windows menu.
         let deskModes: [(String, DeskMode)] = [("自动识别绘画窗口和文字输入", .automatic), ("键鼠模式", .keyboard),
                                                ("数位板模式", .tablet), ("街机摇杆模式", .arcade)]

@@ -36,6 +36,7 @@
 #define _ALLOW_KEYWORD_MACROS
 #define private public
 #include "../../windows/src/CatRenderer.hpp"
+#include "../../windows/src/Focus.hpp"
 #undef private
 
 #pragma comment(lib, "gdiplus.lib")
@@ -52,6 +53,8 @@ struct Canvas {
           bitmap(width, height, width * 4, PixelFormat32bppPARGB, pixels.data()) {}
     const BYTE* at(int x, int y) const { return &pixels[((size_t)y * w + x) * 4]; } // B, G, R, A
 };
+
+#include "../focus/timer_checks.hpp"
 
 static std::vector<BYTE> renderFrame(const CatPhysics& physics, const CatSettings& settings) {
     Canvas canvas(360, 320);
@@ -173,6 +176,45 @@ static void eggTrailFollowsAndFades() {
     CHECK(physics.eggTrail.empty(), "The egg trail should fade out once the drag stops moving");
 }
 
+static void focusCompanionDrawsAndRests() {
+    using namespace focus;
+    const auto painted = [](const Companion& companion, double now) {
+        Canvas canvas(360, 320);
+        {
+            Gdiplus::Graphics g(&canvas.bitmap);
+            g.Clear(Gdiplus::Color(0, 0, 0, 0));
+            g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            companion.draw(g, now);
+        }
+        bool inside = true;
+        size_t count = 0;
+        for (int y = 0; y < canvas.h; ++y) for (int x = 0; x < canvas.w; ++x) {
+            if (!canvas.at(x, y)[3]) continue;
+            ++count;
+            if (x == 0 || y == 0 || x == canvas.w - 1 || y > 60) inside = false;
+        }
+        CHECK(inside, "Focus overlay should stay above the cat and inside the canvas");
+        return count;
+    };
+    Companion companion;
+    CatPhysics physics;
+    CHECK(painted(companion, 100.0) == 0, "Nothing should be drawn without a session");
+    companion.timer.start(companion.settings, 100.0);
+    const size_t countdown = painted(companion, 100.0);
+    CHECK(countdown > 500, "A running session should show the countdown");
+    companion.settings.showTimer = false;
+    CHECK(painted(companion, 100.0) == 0, "The countdown can be hidden");
+    companion.say(100.0, L"专注完成，休息 15 分钟", L"动动键盘或鼠标，就开始下一轮", 10.0, false);
+    CHECK(painted(companion, 105.0) > countdown, "The bubble should show");
+    CHECK(painted(companion, 111.0) == 0, "The bubble should go away by itself");
+
+    physics.quietCompanion = true;
+    InputEngine engine;
+    CHECK(!physics.breakDue(1.0f, engine, nowSeconds() + 7200.0, false), "The cat should not nap during a focus session");
+    physics.quietCompanion = false;
+    CHECK(physics.breakDue(1.0f, engine, nowSeconds() + 7200.0, false), "The usual idle nap should still work");
+}
+
 int main() {
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token = 0;
@@ -186,6 +228,8 @@ int main() {
     fontsAreCached();
     everyCoatDraws();
     eggTrailFollowsAndFades();
+    focusTimerChecks();
+    focusCompanionDrawsAndRests();
     // Cached fonts are intentionally never freed, so shutting GDI+ down here is safe.
     Gdiplus::GdiplusShutdown(token);
     if (failures) {

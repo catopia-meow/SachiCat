@@ -41,6 +41,7 @@ final class CatCanvasView: NSView {
     var onAction: ((PetAction) -> Void)?
     var onWake: (() -> Void)?
     var onBowlTaken: (() -> Void)?
+    var drawOverlay: ((CGContext) -> Void)?
 
     private var lastHoverCanvasPt: CGPoint?
     private var hover: PetAction?
@@ -79,6 +80,7 @@ final class CatCanvasView: NSView {
         if settings.showControls && !(settings.coatTheme == .dopeyCat && isDragging) {
             CatRenderer.drawControls(in: ctx, physics: physics, mode: settings.deskMode, hover: hover, held: held)
         }
+        if !(settings.coatTheme == .dopeyCat && isDragging) { drawOverlay?(ctx) }
 
         ctx.restoreGState()
     }

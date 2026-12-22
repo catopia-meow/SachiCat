@@ -98,6 +98,8 @@ SWIFT_SOURCES=(
     "$ROOT/Sources/CoatPatterns.swift"
     "$ROOT/Sources/SystemAudio.swift"
     "$ROOT/Sources/DeskDetection.swift"
+    "$ROOT/Sources/FocusTimer.swift"
+    "$ROOT/Sources/Focus.swift"
     "$ROOT/Sources/OverlayWindow.swift"
     "$ROOT/Sources/AppDelegate.swift"
     "$ROOT/Sources/main.swift"
