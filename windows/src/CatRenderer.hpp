@@ -105,21 +105,20 @@ public:
         }
         if (theme.christmas) ui::drawSnow(g, controlBarLeft - 1.5f, shellTop - 3.5f, shellWidth + 3.0f, 0.5f);
         if (described) {
-            const Font& label = cachedFont(L"Microsoft YaHei UI", 10.2f, FontStyleRegular);
             const PetControl describedControl = resolveControl(described->control, physics);
             const wchar_t* tipLabel = describedControl == PetControl::Mode
                 ? modeTooltip(settings.deskMode())
                 : (controlLabel(describedControl) ? controlLabel(describedControl) : described->label);
-            RectF measured;
-            g.MeasureString(tipLabel, -1, &label, PointF(0, 0), &measured);
-            const float width = measured.Width + 12.0f;
-            const RectF bounds(described->x + (described->width - width) * 0.5f, controlTop - 31.0f, width, 21.0f);
+            Matrix transform;
+            g.GetTransform(&transform);
+            REAL m[6];
+            transform.GetElements(m);
+            const ui::Text label(g, std::max(10.2f, 12.0f / m[0])); // stays readable next to a small cat
+            const SizeF size = label.measure(tipLabel);
+            const float width = size.Width + 14.0f, height = std::max(21.0f, size.Height + 2.0f);
+            const RectF bounds(described->x + (described->width - width) * 0.5f, controlTop - 10.0f - height, width, height);
             ui::fillRound(g, theme.tip, bounds.X, bounds.Y, bounds.Width, bounds.Height, 6.5f);
-            SolidBrush text(theme.tipText);
-            StringFormat centered;
-            centered.SetAlignment(StringAlignmentCenter);
-            centered.SetLineAlignment(StringAlignmentCenter);
-            g.DrawString(tipLabel, -1, &label, bounds, &centered, &text);
+            label.draw(tipLabel, theme.tipText, theme.tip, bounds, StringAlignmentCenter);
         }
     }
 

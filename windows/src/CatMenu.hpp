@@ -61,10 +61,6 @@ struct Panel {
     bool main = true;
     std::vector<Item> items;
 
-    static const Gdiplus::Font& font(float size, bool bold = false) {
-        return CatRenderer::cachedFont(L"Microsoft YaHei UI", size, bold ? Gdiplus::FontStyleBold : Gdiplus::FontStyleRegular);
-    }
-
     void load(HMENU menu, bool isMain, const ui::Theme& theme) {
         main = isMain;
         width = isMain ? 300.0f : 286.0f;
@@ -123,7 +119,10 @@ struct Panel {
                 case Kind::Segment: {
                     grouped(5);
                     const float w = (width - 34.0f) / run;
-                    for (size_t k = 0; k < run; ++k) items[i + k].box = {17.0f + k * w, y + 3.0f, w, 30.0f};
+                    for (size_t k = 0; k < run; ++k) { // whole units, so that the sides stay sharp
+                        const float left = std::floor(k * w), right = std::floor((k + 1) * w);
+                        items[i + k].box = {17.0f + left, y + 3.0f, right - left, 30.0f};
+                    }
                     y += 42.0f;
                     break;
                 }
@@ -154,23 +153,6 @@ struct Panel {
         return -1;
     }
 
-    void text(Gdiplus::Graphics& g, const std::wstring& s, const Gdiplus::Font& f, Gdiplus::Color c, Gdiplus::RectF box,
-              Gdiplus::StringAlignment align = Gdiplus::StringAlignmentNear, bool wrap = false) const {
-        Gdiplus::StringFormat format(Gdiplus::StringFormat::GenericTypographic());
-        format.SetAlignment(align);
-        format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
-        format.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
-        if (!wrap) format.SetFormatFlags(format.GetFormatFlags() | Gdiplus::StringFormatFlagsNoWrap);
-        Gdiplus::SolidBrush ink(c);
-        g.DrawString(s.c_str(), -1, &f, box, &format, &ink);
-    }
-
-    float measure(Gdiplus::Graphics& g, const std::wstring& s, const Gdiplus::Font& f) const {
-        Gdiplus::RectF out;
-        g.MeasureString(s.c_str(), -1, &f, Gdiplus::PointF(0, 0), Gdiplus::StringFormat::GenericTypographic(), &out);
-        return out.Width;
-    }
-
     void draw(Gdiplus::Graphics& g, const ui::Theme& t, int hover, int pressed, int openSub) const {
         using namespace Gdiplus;
         for (int i = 14; i > 0; --i)
@@ -197,20 +179,20 @@ struct Panel {
             }
             switch (item.kind) {
                 case Kind::Stats: {
-                    const Font& big = font(22.0f, true);
-                    const float w = measure(g, item.text, big);
-                    text(g, item.text, big, t.accent, {b.X, b.Y, w + 6.0f, b.Height});
-                    text(g, L"今日击键", font(13.0f), t.text, {b.X + w + 7.0f, b.Y + 3.0f, 60.0f, b.Height});
-                    text(g, item.value, font(12.0f), t.subtext, {b.X + w + 68.0f, b.Y + 3.0f, b.Width - w - 68.0f, b.Height}, StringAlignmentFar);
+                    const ui::Text big(g, 22.0f, true);
+                    const float w = big.measure(item.text).Width;
+                    big.draw(item.text, t.accent, t.panel, {b.X, b.Y, w + 6.0f, b.Height});
+                    ui::Text(g, 13.0f).draw(L"今日击键", t.text, t.panel, {b.X + w + 7.0f, b.Y + 3.0f, 60.0f, b.Height});
+                    ui::Text(g, 12.0f).draw(item.value, t.subtext, t.panel, {b.X + w + 68.0f, b.Y + 3.0f, b.Width - w - 68.0f, b.Height}, StringAlignmentFar);
                     break;
                 }
                 case Kind::Caption:
-                    text(g, item.text, font(12.0f), t.subtext, b);
-                    text(g, item.value, font(12.0f), t.text, b, StringAlignmentFar);
+                    ui::Text(g, 12.0f).draw(item.text, t.subtext, t.panel, b);
+                    ui::Text(g, 12.0f).draw(item.value, t.text, t.panel, b, StringAlignmentFar);
                     break;
                 case Kind::Note:
                     ui::fillRound(g, t.raised, b.X, b.Y, b.Width, b.Height, 10.0f);
-                    text(g, item.text, font(12.0f), t.accent, {b.X + 12.0f, b.Y, b.Width - 24.0f, b.Height}, StringAlignmentNear, true);
+                    ui::Text(g, 12.0f).draw(item.text, t.accent, t.raised, {b.X + 12.0f, b.Y, b.Width - 24.0f, b.Height}, StringAlignmentNear, true);
                     break;
                 case Kind::Tile: {
                     const bool down = hot && (int)i == pressed;
@@ -227,7 +209,7 @@ struct Panel {
                     if (item.payload == FocusIcon) drawTimer(g, iconInk);
                     else CatRenderer::drawControlSymbol(g, (PetControl)item.payload, iconInk, DeskMode::Auto);
                     g.Restore(state);
-                    text(g, item.text, font(12.0f), ink, {b.X - 4.0f, b.Y + 50.0f, b.Width + 8.0f, 18.0f}, StringAlignmentCenter);
+                    ui::Text(g, 12.0f).draw(item.text, ink, t.panel, {b.X - 4.0f, b.Y + 50.0f, b.Width + 8.0f, 18.0f}, StringAlignmentCenter);
                     break;
                 }
                 case Kind::Segment: {
@@ -235,7 +217,7 @@ struct Panel {
                         ui::fillRound(g, t.raised, 14.0f, b.Y - 3.0f, width - 28.0f, b.Height + 6.0f, 11.0f);
                     if (item.checked) ui::fillRound(g, t.cap, b.X, b.Y, b.Width, b.Height, 8.0f);
                     else if (hot) ui::fillRound(g, t.line, b.X, b.Y, b.Width, b.Height, 8.0f);
-                    text(g, item.text, font(13.0f), item.checked ? t.capInk : ink, b, StringAlignmentCenter);
+                    ui::Text(g, 13.0f).draw(item.text, item.checked ? t.capInk : ink, item.checked ? t.cap : hot ? t.line : t.raised, b, StringAlignmentCenter);
                     break;
                 }
                 case Kind::Swatch: {
@@ -247,7 +229,9 @@ struct Panel {
                     break;
                 }
                 default: {
-                    if (hot || (int)i == openSub) ui::fillRound(g, t.hover, b.X, b.Y, b.Width, b.Height, 9.0f);
+                    const bool lit = hot || (int)i == openSub;
+                    const Color back = lit ? t.hover : t.panel;
+                    if (lit) ui::fillRound(g, t.hover, b.X, b.Y, b.Width, b.Height, 9.0f);
                     const bool right = item.kind == Kind::Half && b.X > 10.0f;
                     RectF inner(b.X + 12.0f, b.Y, b.Width - 24.0f, b.Height);
                     if (item.sub) {
@@ -262,11 +246,12 @@ struct Panel {
                         inner.Width -= 28.0f;
                     }
                     if (!item.value.empty()) {
-                        const float w = measure(g, item.value, font(12.0f)) + 4.0f;
-                        text(g, item.value, font(12.0f), t.subtext, {inner.X + inner.Width - w, inner.Y, w, inner.Height}, StringAlignmentFar);
+                        const ui::Text value(g, 12.0f);
+                        const float w = value.measure(item.value).Width + 4.0f;
+                        value.draw(item.value, t.subtext, back, {inner.X + inner.Width - w, inner.Y, w, inner.Height}, StringAlignmentFar);
                         inner.Width -= w + 6.0f;
                     }
-                    text(g, item.text, font(14.0f), right ? t.subtext : ink, inner, right ? StringAlignmentFar : StringAlignmentNear);
+                    ui::Text(g, 14.0f).draw(item.text, right ? t.subtext : ink, back, inner, right ? StringAlignmentFar : StringAlignmentNear);
                     break;
                 }
             }
@@ -496,7 +481,6 @@ public:
     static void prepare(Gdiplus::Graphics& g, float scale, float margin) {
         g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
-        g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit); // ClearType needs an opaque background
         g.TranslateTransform(margin, margin);
         g.ScaleTransform(scale, scale);
     }

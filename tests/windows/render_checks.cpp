@@ -179,12 +179,13 @@ static void eggTrailFollowsAndFades() {
 
 static void focusCompanionDrawsAndRests() {
     using namespace focus;
-    const auto painted = [](const Companion& companion, double now) {
-        Canvas canvas(360, 320);
+    const auto painted = [](const Companion& companion, double now, float scale = 1.0f) {
+        Canvas canvas((int)(360 * scale), (int)(320 * scale));
         {
             Gdiplus::Graphics g(&canvas.bitmap);
             g.Clear(Gdiplus::Color(0, 0, 0, 0));
             g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            g.ScaleTransform(scale, scale);
             companion.draw(g, now, ui::everyday());
         }
         bool inside = true;
@@ -192,7 +193,7 @@ static void focusCompanionDrawsAndRests() {
         for (int y = 0; y < canvas.h; ++y) for (int x = 0; x < canvas.w; ++x) {
             if (!canvas.at(x, y)[3]) continue;
             ++count;
-            if (x == 0 || y == 0 || x == canvas.w - 1 || y > 72) inside = false;
+            if (x == 0 || y == 0 || x == canvas.w - 1 || y > (scale < 1.0f ? 54 : 72)) inside = false;
         }
         CHECK(inside, "Focus overlay should stay above the cat and inside the canvas");
         return count;
@@ -207,6 +208,7 @@ static void focusCompanionDrawsAndRests() {
     CHECK(painted(companion, 100.0) == 0, "The countdown can be hidden");
     companion.say(100.0, L"专注完成，休息 15 分钟", L"动动键盘或鼠标，就开始下一轮", 10.0, false);
     CHECK(painted(companion, 105.0) > countdown, "The bubble should show");
+    CHECK(painted(companion, 105.0, 0.5f) > painted(companion, 105.0) * 7 / 10, "The bubble should stay readable next to a small cat");
     CHECK(painted(companion, 111.0) == 0, "The bubble should go away by itself");
 
     HMENU menu = CreatePopupMenu();
@@ -308,6 +310,25 @@ static void menuPanelsShowEveryLine() {
         CHECK(canvas.at(180, 30)[3] == 255, "The menu panel should be opaque");
     }
     DestroyMenu(menu);
+}
+
+static void interfaceTextIsSharp() {
+    for (const float offset : {0.0f, 0.5f}) {
+        Canvas canvas(60, 40);
+        Gdiplus::Graphics g(&canvas.bitmap);
+        catmenu::Popup::prepare(g, 1.0f, 4.0f);
+        g.Clear(Gdiplus::Color(255, 0, 0, 0));
+        ui::Text(g, 14.0f).draw(L"\u4E09", Gdiplus::Color(255, 255, 255, 255), Gdiplus::Color(255, 0, 0, 0), {4.0f, 2.0f + offset, 40.0f, 30.0f});
+        int strokes = 0, smeared = 0;
+        for (int y = 0; y < canvas.h; ++y) {
+            BYTE brightest = 0;
+            for (int x = 0; x < canvas.w; ++x) brightest = std::max(brightest, canvas.at(x, y)[1]);
+            strokes += brightest > 190;
+            smeared += brightest > 50 && brightest <= 190;
+        }
+        CHECK(strokes >= 3 && smeared == 0, "Horizontal strokes of interface text should fill whole pixel rows");
+        CHECK(canvas.at(10, 15)[3] == 255, "Interface text should leave the panel opaque");
+    }
 }
 
 static void newYearDates() {
@@ -420,6 +441,7 @@ int main() {
     stretchRaisesBothPaws();
     interfaceDressesUpWithTheCat();
     menuPanelsShowEveryLine();
+    interfaceTextIsSharp();
     // Cached fonts are intentionally never freed, so shutting GDI+ down here is safe.
     Gdiplus::GdiplusShutdown(token);
     if (failures) {

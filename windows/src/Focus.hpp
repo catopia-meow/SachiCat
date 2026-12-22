@@ -291,55 +291,90 @@ private:
     /// The same outline as the key bubbles.
     static Gdiplus::Color outline(const ui::Theme& theme) { return theme.christmas ? theme.capEdge : ui::rgb(0x26262B); }
 
+    static float scaleOf(const Gdiplus::Graphics& g) {
+        Gdiplus::Matrix transform;
+        g.GetTransform(&transform);
+        Gdiplus::REAL m[6];
+        transform.GetElements(m);
+        return m[0] > 0.0f ? m[0] : 1.0f;
+    }
+    /// Next to a small cat the bubble and the countdown keep their full size, so they stay readable.
+    static void keepSize(Gdiplus::Graphics& g, float x, float y, float largest) {
+        const float grow = std::clamp(1.0f / scaleOf(g), 1.0f, std::max(1.0f, largest));
+        g.TranslateTransform(x, y);
+        g.ScaleTransform(grow, grow);
+        g.TranslateTransform(-x, -y);
+    }
+    /// At least 12 pixels where the box allows it.
+    static float readable(const Gdiplus::Graphics& g, float size) { return std::clamp(12.0f / scaleOf(g), size, size * 1.2f); }
+
+    /// One centred line. ui::Text needs a solid background, so only a fading line goes through GDI+.
+    static void drawLine(Gdiplus::Graphics& g, const std::wstring& text, float size, bool bold, Gdiplus::Color ink, Gdiplus::Color back,
+                         const Gdiplus::RectF& box, float opacity = 1.0f) {
+        using namespace Gdiplus;
+        if (opacity >= 1.0f) return ui::Text(g, size, bold).draw(text, ink, back, box, StringAlignmentCenter);
+        const auto state = g.Save();
+        g.SetPixelOffsetMode(PixelOffsetModeNone);
+        StringFormat centred(StringFormatFlagsNoWrap);
+        centred.SetAlignment(StringAlignmentCenter);
+        centred.SetLineAlignment(StringAlignmentCenter);
+        SolidBrush brush(fade(ink, opacity));
+        g.DrawString(text.c_str(), -1, &CatRenderer::cachedFont(L"Microsoft YaHei UI", size, bold ? FontStyleBold : FontStyleRegular), box, &centred, &brush);
+        g.Restore(state);
+    }
+
     void drawBubble(Gdiplus::Graphics& g, const ui::Theme& theme, float opacity) const {
         using namespace Gdiplus;
-        const Font& titleFont = CatRenderer::cachedFont(L"Microsoft YaHei UI", 12.0f, FontStyleBold);
-        const Font& detailFont = CatRenderer::cachedFont(L"Microsoft YaHei UI", 10.5f, FontStyleRegular);
-        RectF titleBox, detailBox;
-        g.MeasureString(title_.c_str(), -1, &titleFont, PointF(0, 0), &titleBox);
-        g.MeasureString(detail_.c_str(), -1, &detailFont, PointF(0, 0), &detailBox);
-        const float width = std::max(titleBox.Width, detailBox.Width) + 16.0f;
+        float titleSize = 0.0f, detailSize = 0.0f, width = 0.0f;
+        const auto measure = [&] {
+            titleSize = readable(g, 12.0f);
+            detailSize = readable(g, 10.5f);
+            width = std::max(ui::Text(g, titleSize, true).measure(title_).Width, ui::Text(g, detailSize).measure(detail_).Width) + 22.0f;
+        };
+        measure();
+        const auto state = g.Save();
+        keepSize(g, CatPhysics::SeatAnchor.x, 4.0f, 336.0f / width);
+        measure();
         const float height = 38.0f, centre = CatPhysics::SeatAnchor.x, top = 4.0f;
         GraphicsPath shape;
         shape.SetFillMode(FillModeWinding);
         ui::roundRect(shape, centre - width * 0.5f, top, width, height, 9.0f);
         const PointF tail[] = {{centre - 6.0f, top + height}, {centre, top + height + 7.0f}, {centre + 6.0f, top + height}};
-        SolidBrush paper(fade(theme.cap, opacity)), ink(fade(theme.capInk, opacity)), soft(fade(ui::mix(theme.cap, theme.capInk, 0.68f), opacity));
+        SolidBrush paper(fade(theme.cap, opacity));
         Pen rim(fade(outline(theme), opacity), 1.45f);
         g.DrawPath(&rim, &shape);
         g.FillPath(&paper, &shape);
         g.FillPolygon(&paper, tail, 3);
         g.DrawLines(&rim, tail, 3);
-        StringFormat centred;
-        centred.SetAlignment(StringAlignmentCenter);
-        centred.SetLineAlignment(StringAlignmentCenter);
-        g.DrawString(title_.c_str(), -1, &titleFont, RectF(centre - width * 0.5f, top + 3.0f, width, 17.0f), &centred, &ink);
-        g.DrawString(detail_.c_str(), -1, &detailFont, RectF(centre - width * 0.5f, top + 19.0f, width, 16.0f), &centred, &soft);
+        drawLine(g, title_, titleSize, true, theme.capInk, theme.cap, RectF(centre - width * 0.5f, top + 2.0f, width, 17.0f), opacity);
+        drawLine(g, detail_, detailSize, false, ui::mix(theme.cap, theme.capInk, 0.68f), theme.cap,
+                 RectF(centre - width * 0.5f, top + 20.0f, width, 16.0f), opacity);
+        g.Restore(state);
     }
 
     /// A ring that empties as time passes, with whole minutes so nothing ticks in the corner of your eye.
     void drawCountdown(Gdiplus::Graphics& g, const ui::Theme& theme) const {
         using namespace Gdiplus;
-        const float opacity = timer.paused() ? 0.55f : 0.92f;
+        const float strength = timer.paused() ? 0.5f : 1.0f; // paler while paused; the paper stays solid for the text
+        const auto tint = [&](Color c) { return ui::mix(theme.cap, c, strength); };
         const float left = 250.0f, top = 46.0f, width = 58.0f, height = 22.0f;
+        const auto state = g.Save();
+        keepSize(g, left + 12.0f, top, 2.0f);
         GraphicsPath shape;
         ui::roundRect(shape, left, top, width, height, 11.0f);
-        SolidBrush paper(fade(theme.cap, opacity)), ink(fade(theme.capInk, opacity));
-        Pen rim(fade(outline(theme), opacity), 1.2f);
+        SolidBrush paper(theme.cap);
+        Pen rim(tint(outline(theme)), 1.2f);
         g.FillPath(&paper, &shape);
         g.DrawPath(&rim, &shape);
         const RectF ring(left + 6.0f, top + 5.5f, 11.0f, 11.0f);
-        Pen track(fade(ui::mix(theme.cap, theme.capEdge, 0.7f), opacity), 2.6f);
+        Pen track(tint(ui::mix(theme.cap, theme.capEdge, 0.7f)), 2.6f);
         const bool focusing = timer.phase() == Phase::Focus;
-        Pen remaining(fade(focusing ? theme.lit : ui::mix(theme.cap, theme.capInk, 0.45f), opacity), 2.6f);
+        Pen remaining(tint(focusing ? theme.lit : ui::mix(theme.cap, theme.capInk, 0.45f)), 2.6f);
         g.DrawEllipse(&track, ring);
         g.DrawArc(&remaining, ring, -90.0f, 360.0f * timer.fraction());
-        StringFormat centred;
-        centred.SetAlignment(StringAlignmentCenter);
-        centred.SetLineAlignment(StringAlignmentCenter);
-        const std::wstring text = std::to_wstring(timer.minutesLeft()) + L" 分";
-        const Font& font = CatRenderer::cachedFont(L"Microsoft YaHei UI", 10.5f, FontStyleBold);
-        g.DrawString(text.c_str(), -1, &font, RectF(left + 17.0f, top, width - 19.0f, height + 1.0f), &centred, &ink);
+        drawLine(g, std::to_wstring(timer.minutesLeft()) + L" 分", readable(g, 10.5f), true, tint(theme.capInk), theme.cap,
+                 RectF(left + 18.0f, top + 1.0f, width - 22.0f, height - 2.0f));
+        g.Restore(state);
     }
 
     std::wstring day_;
