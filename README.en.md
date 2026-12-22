@@ -12,6 +12,8 @@ The icon bar beneath the pet has five buttons: give a treat, sleep/wake (one but
 
 Click the headphones icon to give Orca Cat headphones. It closes its eyes and nods along while audio plays on the default output device, and opens its eyes in silence. Click the headphones again or choose another enabled control to stop. Audio is processed locally in real time.
 
+**专注陪伴** (Focus companion) in the right-click menu is a pomodoro timer. The cat keeps quiet while you work, stretches when time is up, then naps through the break. After the break, any key or mouse input starts the next round. Drink and sitting reminders are off by default and never interrupt a focus round; they wait for the break.
+
 Key labels on the keyboard appear only while a key is pressed and glowing, so the keyboard stays clean the rest of the time.
 
 The cat lowers its frame rate when nobody is using the computer (60fps with input, 30fps idle, 15fps asleep) to save CPU and battery.
@@ -23,6 +25,7 @@ The cat lowers its frame rate when nobody is using the computer (60fps with inpu
 | Classic Black / Siamese / Shorthair / Orange & White | ✓ | ✓ | ✓ |
 | Orca Cat, Dopey Cat | ✓ | ✓ | — |
 | Icon bar, music, tablet and arcade modes | ✓ | ✓ | — |
+| Focus companion (pomodoro, drink and sitting reminders) | ✓ | ✓ | — |
 | Stream capture (transparent / green screen) | ✓ | ✓ | — |
 
 In Auto mode, Orca Cat picks up a stylus in supported art apps such as Blender, Krita, and Photoshop. It switches back to the keyboard and mouse when a text field has focus. Select **Check for Updates** in the tray menu to open the [SachiCat releases](https://github.com/catopia-meow/SachiCat/releases) in your default browser.
