@@ -1,0 +1,28 @@
+name: Cursor probe
+on:
+  push:
+    branches: [ ci/cursor-probe ]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Checks and app
+        shell: cmd
+        run: |
+          call tests\windows\run.bat
+          cd windows
+          call build.bat
+      - name: Probe
+        if: always()
+        shell: cmd
+        run: |
+          cd probe
+          cl /nologo /std:c++17 /EHsc /utf-8 /W3 probe.cpp
+          powershell -ExecutionPolicy Bypass -File run.ps1
