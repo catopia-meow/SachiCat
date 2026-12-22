@@ -8,7 +8,7 @@ enum Outfits {
 
     private static let rgb = CGColorSpaceCreateDeviceRGB()
     private static let felt = CGGradient(colorSpace: rgb, colorComponents: [
-        222/255, 62/255, 66/255, 1, 176/255, 30/255, 42/255, 1
+        222 / 255.0, 62 / 255.0, 66 / 255.0, 1, 176 / 255.0, 30 / 255.0, 42 / 255.0, 1
     ], locations: [0, 1], count: 2)!
 
     /// Draws the hat with the middle of its brim at the origin. `side` is where the tip hangs:
