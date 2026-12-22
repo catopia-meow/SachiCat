@@ -72,13 +72,13 @@ func render(_ name: String, at now: TimeInterval) -> Int {
     let ctx = CGContext(data: nil, width: 720, height: 640, bitsPerComponent: 8, bytesPerRow: 720 * 4,
                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     ctx.translateBy(x: 0, y: 640); ctx.scaleBy(x: 2, y: -2)
-    companion.draw(in: ctx, now: now)
+    companion.draw(in: ctx, theme: UiTheme.forOutfit(physics.outfit), now: now)
     let pixels = UnsafeBufferPointer(start: ctx.data!.assumingMemoryBound(to: UInt8.self), count: 720 * 640 * 4)
     let painted = stride(from: 3, to: pixels.count, by: 4).filter { pixels[$0] != 0 }
     precondition(painted.allSatisfy { $0 / (720 * 4) <= 144 }, "The overlay should stay above the cat")
     ctx.clear(CGRect(x: 0, y: 0, width: 360, height: 320))
     CatRenderer.draw(in: ctx, physics: physics, showPermissionPill: false)
-    companion.draw(in: ctx, now: now)
+    companion.draw(in: ctx, theme: UiTheme.forOutfit(physics.outfit), now: now)
     let png = NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])!
     try! png.write(to: output.appendingPathComponent("focus-\(name).png"))
     return painted.count

@@ -38,6 +38,7 @@
 #include "../../windows/src/CatRenderer.hpp"
 #include "../../windows/src/Focus.hpp"
 #undef private
+#include "../../windows/src/CatMenu.hpp"
 
 #pragma comment(lib, "gdiplus.lib")
 
@@ -184,7 +185,7 @@ static void focusCompanionDrawsAndRests() {
             Gdiplus::Graphics g(&canvas.bitmap);
             g.Clear(Gdiplus::Color(0, 0, 0, 0));
             g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-            companion.draw(g, now);
+            companion.draw(g, now, ui::everyday());
         }
         bool inside = true;
         size_t count = 0;
@@ -207,6 +208,24 @@ static void focusCompanionDrawsAndRests() {
     companion.say(100.0, L"专注完成，休息 15 分钟", L"动动键盘或鼠标，就开始下一轮", 10.0, false);
     CHECK(painted(companion, 105.0) > countdown, "The bubble should show");
     CHECK(painted(companion, 111.0) == 0, "The bubble should go away by itself");
+
+    HMENU menu = CreatePopupMenu();
+    companion.appendTile(menu);
+    companion.appendMenu(menu);
+    catmenu::Panel panel;
+    panel.load(GetSubMenu(menu, 1), false, ui::themeFor(season::Outfit::None));
+    int segments = 0, lines = 0, chosen = 0;
+    float previousTop = -1.0f;
+    for (const auto& item : panel.items) {
+        CHECK(!item.sub, "The styled menu has one level of submenus");
+        if (item.kind != catmenu::Kind::Segment) continue;
+        ++segments;
+        chosen += item.checked;
+        if (item.box.Y != previousTop) ++lines;
+        previousTop = item.box.Y;
+    }
+    CHECK(segments == 13 && lines == 3 && chosen == 3, "Lengths and both reminders should each fill one segmented line");
+    DestroyMenu(menu);
 
     physics.quietCompanion = true;
     InputEngine engine;
@@ -238,6 +257,57 @@ static void santaHatFollowsTheCalendar() {
         physics.outfit = season::Outfit::RedScarf;
         CHECK(redPixels(physics, settings) > 400, "Every coat should wear the red scarf");
     }
+}
+
+static void interfaceDressesUpWithTheCat() {
+    CHECK(ui::themeFor(season::outfitFor(2026, 12, 26)).christmas, "The Christmas look should last through December 26");
+    CHECK(!ui::themeFor(season::outfitFor(2026, 12, 27)).christmas, "The everyday look should return on December 27");
+
+    CatSettings settings;
+    CatPhysics everyday, christmas;
+    christmas.outfit = season::Outfit::SantaHat;
+    const auto bar = [&](const CatPhysics& physics) {
+        Canvas canvas(360, 342);
+        Gdiplus::Graphics g(&canvas.bitmap);
+        CatRenderer::drawControls(g, physics, settings);
+        const BYTE* panel = canvas.at((int)CatRenderer::controlBarLeft + 2, 325);
+        return std::vector<int>{panel[2], panel[1], panel[0]};
+    };
+    CHECK((bar(everyday) == std::vector<int>{0x18, 0x18, 0x1B}), "The everyday icon bar should be ink black");
+    CHECK((bar(christmas) == std::vector<int>{0x14, 0x35, 0x2B}), "The Christmas icon bar should be pine green");
+}
+
+static void menuPanelsShowEveryLine() {
+    using catmenu::Kind;
+    HMENU menu = CreatePopupMenu(), sub = CreatePopupMenu();
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr); // a separator at the edge is dropped
+    for (UINT id = 1; id <= 3; ++id) catmenu::add(menu, Kind::Tile, id, L"tile", 0, (unsigned)PetControl::Treat);
+    catmenu::add(menu, Kind::Toggle, 4, L"toggle", MF_CHECKED);
+    AppendMenuW(menu, MF_STRING, 5, L"plain\tvalue"); // lines added without a kind still show up
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 6, L"grey");
+    AppendMenuW(sub, MF_STRING, 7, L"inside");
+    AppendMenuW(menu, MF_POPUP, (UINT_PTR)sub, L"more");
+    for (const ui::Theme* theme : {&ui::everyday(), &ui::christmas()}) {
+        catmenu::Panel panel;
+        panel.load(menu, true, *theme);
+        CHECK(panel.items.size() == 7, "Every menu line should be kept");
+        if (panel.items.size() != 7) break;
+        CHECK(panel.items[0].box.Y == panel.items[2].box.Y, "Tiles should share a line");
+        CHECK(panel.items[4].kind == Kind::Row && panel.items[4].value == L"value", "Plain items should become rows");
+        CHECK(!panel.items[5].clickable() && panel.items[6].sub == sub, "Grey lines and submenus should be recognised");
+        for (size_t i = 0; i < panel.items.size(); ++i) {
+            const Gdiplus::RectF& b = panel.items[i].box;
+            CHECK(b.X >= 0 && b.Y >= 0 && b.X + b.Width <= panel.width && b.Y + b.Height <= panel.height, "Lines should stay inside the panel");
+            const int hit = panel.hit(b.X + b.Width / 2, b.Y + b.Height / 2);
+            CHECK(hit == (panel.items[i].clickable() ? (int)i : -1), "A line should be found under its own centre");
+        }
+        Canvas canvas(360, 420);
+        Gdiplus::Graphics g(&canvas.bitmap);
+        catmenu::Popup::prepare(g, 1.0f, catmenu::Panel::Margin);
+        panel.draw(g, *theme, 3, -1, -1);
+        CHECK(canvas.at(180, 30)[3] == 255, "The menu panel should be opaque");
+    }
+    DestroyMenu(menu);
 }
 
 static void newYearDates() {
@@ -319,6 +389,8 @@ int main() {
     newYearDates();
     idleMotionsTakeTurns();
     stretchRaisesBothPaws();
+    interfaceDressesUpWithTheCat();
+    menuPanelsShowEveryLine();
     // Cached fonts are intentionally never freed, so shutting GDI+ down here is safe.
     Gdiplus::GdiplusShutdown(token);
     if (failures) {

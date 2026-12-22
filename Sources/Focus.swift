@@ -152,54 +152,67 @@ final class FocusCompanion: NSObject {
 
     // MARK: - Menu
 
-    func menuItem() -> NSMenuItem {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        func add(_ title: String, _ action: Selector?, tag: Int = 0, on: Bool = false, to target: NSMenu) {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-            item.target = self
-            item.isEnabled = action != nil
-            item.tag = tag
-            item.state = on ? .on : .off
-            target.addItem(item)
-        }
-        func addIntervals(_ title: String, _ action: Selector, current: Int) {
-            let submenu = NSMenu()
-            submenu.autoenablesItems = false
-            for minutes in Self.intervals {
-                add(minutes == 0 ? "关闭" : "每 \(minutes) 分钟", action, tag: minutes, on: minutes == current, to: submenu)
-            }
-            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            item.submenu = submenu
-            menu.addItem(item)
-        }
-        add(statusText, nil, to: menu)
-        add(timer.phase == .off ? "开始专注（\(settings.focusMinutes) 分钟）" : "结束专注", #selector(toggleSession), to: menu)
-        if timer.phase == .focus { add(timer.paused ? "继续" : "暂停", #selector(togglePause), to: menu) }
-        if timer.phase == .rest { add("跳过休息", #selector(skipBreak), to: menu) }
-        menu.addItem(.separator())
-        for (index, length) in Self.lengths.enumerated() {
-            add("专注 \(length.focus) 分钟，休息 \(length.rest) 分钟", #selector(selectLength(_:)), tag: index,
-                on: settings.focusMinutes == length.focus && settings.breakMinutes == length.rest, to: menu)
-        }
-        menu.addItem(.separator())
-        addIntervals("喝水提醒", #selector(selectDrink(_:)), current: settings.drinkMinutes)
-        addIntervals("久坐提醒", #selector(selectSit(_:)), current: settings.sitMinutes)
-        menu.addItem(.separator())
-        add("在小猫旁显示剩余时间", #selector(toggleShowTimer), on: settings.showTimer, to: menu)
-        add("提示音", #selector(toggleSound), on: settings.sound, to: menu)
-        let item = NSMenuItem(title: "专注陪伴", action: nil, keyEquivalent: "")
-        item.submenu = menu
+    private func item(_ kind: MenuKind, _ title: String, _ action: Selector? = nil, value: String = "",
+                      tag: Int = 0, on: Bool = false) -> StyledMenuItem {
+        let item = StyledMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.kind = kind
+        item.value = value
+        item.tag = tag
+        item.state = on ? .on : .off
         return item
     }
 
-    private var statusText: String {
-        let left = " · 还剩 \(timer.minutesLeft) 分钟"
+    /// The big button at the top of the menu.
+    func menuTile() -> NSMenuItem {
+        let running = timer.phase != .off
+        let tile = item(.tile, running ? "结束专注" : "专注", #selector(toggleSession), on: running)
+        tile.icon = .focus
+        return tile
+    }
+
+    /// One panel, because the styled menu has a single level of submenus.
+    func menuItem() -> NSMenuItem {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        func addIntervals(_ title: String, _ action: Selector, current: Int) {
+            menu.addItem(item(.caption, title, value: current == 0 ? "关闭" : "每 \(current) 分钟"))
+            for minutes in Self.intervals {
+                menu.addItem(item(.segment, minutes == 0 ? "关" : "\(minutes)", action, tag: minutes, on: minutes == current))
+            }
+        }
+        menu.addItem(item(.caption, status.title, value: status.value))
         switch timer.phase {
-        case .focus: return (timer.paused ? "已暂停" : "专注中") + left
-        case .rest: return "休息中" + left
-        case .ready: return "休息结束，动动键盘或鼠标继续"
-        case .off: return "今日专注 \(roundsToday) 轮 · \(minutesToday) 分钟"
+        case .off: menu.addItem(item(.row, "开始专注", #selector(toggleSession), value: "\(settings.focusMinutes) 分钟"))
+        case .focus: menu.addItem(item(.row, timer.paused ? "继续" : "暂停", #selector(togglePause)))
+        case .rest: menu.addItem(item(.row, "跳过休息", #selector(skipBreak)))
+        case .ready: break
+        }
+        if timer.phase != .off { menu.addItem(item(.row, "结束专注", #selector(toggleSession))) }
+        menu.addItem(.separator())
+        menu.addItem(item(.caption, "每轮时长", value: "专注 \(settings.focusMinutes) 分，休息 \(settings.breakMinutes) 分"))
+        for (index, length) in Self.lengths.enumerated() {
+            menu.addItem(item(.segment, "\(length.focus) + \(length.rest)", #selector(selectLength(_:)), tag: index,
+                              on: settings.focusMinutes == length.focus && settings.breakMinutes == length.rest))
+        }
+        addIntervals("喝水提醒", #selector(selectDrink(_:)), current: settings.drinkMinutes)
+        addIntervals("久坐提醒", #selector(selectSit(_:)), current: settings.sitMinutes)
+        menu.addItem(.separator())
+        menu.addItem(item(.toggle, "在小猫旁显示剩余时间", #selector(toggleShowTimer), on: settings.showTimer))
+        menu.addItem(item(.toggle, "提示音", #selector(toggleSound), on: settings.sound))
+        let counting = timer.phase == .focus || timer.phase == .rest
+        let parent = item(.row, "专注陪伴", value: counting ? "还剩 \(timer.minutesLeft) 分钟" : "")
+        parent.submenu = menu
+        return parent
+    }
+
+    private var status: (title: String, value: String) {
+        let left = "还剩 \(timer.minutesLeft) 分钟"
+        switch timer.phase {
+        case .focus: return (timer.paused ? "已暂停" : "专注中", left)
+        case .rest: return ("休息中", left)
+        case .ready: return ("休息结束，动动键盘或鼠标继续", "")
+        case .off: return ("今日专注", "\(roundsToday) 轮，\(minutesToday) 分钟")
         }
     }
 
@@ -258,47 +271,42 @@ final class FocusCompanion: NSObject {
 
     // MARK: - Drawing (over the finished cat, in the same flipped 360 x 320 canvas units)
 
-    func draw(in ctx: CGContext, now: TimeInterval = FocusCompanion.clock()) {
+    func draw(in ctx: CGContext, theme: UiTheme, now: TimeInterval = FocusCompanion.clock()) {
         ctx.saveGState()
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
         if let bubble, now < bubble.until {
             let opacity = min(1, max(0, min((now - bubble.from) / 0.18, (bubble.until - now) / 0.35)))
             ctx.setAlpha(opacity)
-            drawBubble(in: ctx, bubble.notice)
+            drawBubble(in: ctx, bubble.notice, theme)
         } else if settings.showTimer && (timer.phase == .focus || timer.phase == .rest) {
             ctx.setAlpha(timer.paused ? 0.55 : 0.92)
-            drawCountdown(in: ctx)
+            drawCountdown(in: ctx, theme)
         }
         NSGraphicsContext.restoreGraphicsState()
         ctx.restoreGState()
     }
 
-    private static let paper = NSColor(srgbRed: 0.976, green: 0.973, blue: 0.953, alpha: 1)
-    private static let ink = NSColor(srgbRed: 0.122, green: 0.122, blue: 0.141, alpha: 1)
-    private static let softInk = NSColor(srgbRed: 0.376, green: 0.369, blue: 0.392, alpha: 1)
-    private static let rim = NSColor(srgbRed: 0.161, green: 0.161, blue: 0.180, alpha: 1)
-    private static let track = NSColor(srgbRed: 0.839, green: 0.824, blue: 0.792, alpha: 1)
-    private static let focusRing = NSColor(srgbRed: 0.878, green: 0.361, blue: 0.282, alpha: 1)
-    private static let breakRing = NSColor(srgbRed: 0.384, green: 0.659, blue: 0.455, alpha: 1)
+    /// The same outline as the key bubbles.
+    private static func outline(_ theme: UiTheme) -> NSColor { theme.christmas ? theme.capEdge : UiTheme.hex(0x26262B) }
 
     private static func text(_ string: String, size: CGFloat, weight: NSFont.Weight, color: NSColor) -> NSAttributedString {
         NSAttributedString(string: string, attributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color])
     }
 
-    private func drawBubble(in ctx: CGContext, _ notice: Notice) {
-        let title = Self.text(notice.title, size: 12, weight: .bold, color: Self.ink)
-        let detail = Self.text(notice.detail, size: 10.5, weight: .regular, color: Self.softInk)
+    private func drawBubble(in ctx: CGContext, _ notice: Notice, _ theme: UiTheme) {
+        let title = Self.text(notice.title, size: 12, weight: .bold, color: theme.capInk)
+        let detail = Self.text(notice.detail, size: 10.5, weight: .regular, color: UiTheme.mix(theme.cap, theme.capInk, 0.68))
         let titleSize = title.size(), detailSize = detail.size()
         let width = max(titleSize.width, detailSize.width) + 22
         let centre = CatPhysics.seatAnchor.x
         let box = CGRect(x: centre - width / 2, y: 4, width: width, height: 38)
         ctx.addPath(CGPath(roundedRect: box, cornerWidth: 9, cornerHeight: 9, transform: nil))
-        ctx.setStrokeColor(Self.rim.cgColor)
+        ctx.setStrokeColor(Self.outline(theme).cgColor)
         ctx.setLineWidth(1.45)
         ctx.strokePath()
         ctx.addPath(CGPath(roundedRect: box, cornerWidth: 9, cornerHeight: 9, transform: nil))
-        ctx.setFillColor(Self.paper.cgColor)
+        ctx.setFillColor(theme.cap.cgColor)
         ctx.fillPath()
         let tail = [CGPoint(x: centre - 6, y: box.maxY), CGPoint(x: centre, y: box.maxY + 7), CGPoint(x: centre + 6, y: box.maxY)]
         ctx.addLines(between: tail)
@@ -310,26 +318,26 @@ final class FocusCompanion: NSObject {
     }
 
     /// A ring that empties as time passes, with whole minutes so nothing ticks in the corner of your eye.
-    private func drawCountdown(in ctx: CGContext) {
+    private func drawCountdown(in ctx: CGContext, _ theme: UiTheme) {
         let box = CGRect(x: 250, y: 46, width: 58, height: 22)
         let shape = CGPath(roundedRect: box, cornerWidth: 11, cornerHeight: 11, transform: nil)
         ctx.addPath(shape)
-        ctx.setFillColor(Self.paper.cgColor)
+        ctx.setFillColor(theme.cap.cgColor)
         ctx.fillPath()
         ctx.addPath(shape)
-        ctx.setStrokeColor(Self.rim.cgColor)
+        ctx.setStrokeColor(Self.outline(theme).cgColor)
         ctx.setLineWidth(1.2)
         ctx.strokePath()
         let centre = CGPoint(x: box.minX + 11.5, y: box.midY)
         ctx.setLineWidth(2.6)
-        ctx.setStrokeColor(Self.track.cgColor)
+        ctx.setStrokeColor(UiTheme.mix(theme.cap, theme.capEdge, 0.7).cgColor)
         ctx.strokeEllipse(in: CGRect(x: centre.x - 5.5, y: centre.y - 5.5, width: 11, height: 11))
         // The canvas is flipped, so an increasing angle runs clockwise on screen.
         ctx.addArc(center: centre, radius: 5.5, startAngle: -.pi / 2,
                    endAngle: -.pi / 2 + 2 * .pi * CGFloat(timer.fraction), clockwise: false)
-        ctx.setStrokeColor((timer.phase == .focus ? Self.focusRing : Self.breakRing).cgColor)
+        ctx.setStrokeColor((timer.phase == .focus ? theme.lit : UiTheme.mix(theme.cap, theme.capInk, 0.45)).cgColor)
         ctx.strokePath()
-        let label = Self.text("\(timer.minutesLeft) 分", size: 10.5, weight: .bold, color: Self.ink)
+        let label = Self.text("\(timer.minutesLeft) 分", size: 10.5, weight: .bold, color: theme.capInk)
         let size = label.size()
         label.draw(at: CGPoint(x: box.minX + 17 + (box.width - 19 - size.width) / 2, y: box.midY - size.height / 2))
     }

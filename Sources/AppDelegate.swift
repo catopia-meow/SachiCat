@@ -2,7 +2,7 @@ import Foundation
 import AppKit
 import QuartzCore
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var overlayWindow: OverlayWindow!
     private var focus: FocusCompanion!
@@ -33,11 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         catView.onRequestPermission = { [weak self] in
             self?.openInputMonitoringSettings()
         }
-        catView.onRightClickMenu = { [weak self] event in
-            guard let self else { return }
-            let menu = self.buildMenu()
-            NSMenu.popUpContextMenu(menu, with: event, for: self.overlayWindow.catView)
-        }
+        catView.onRightClickMenu = { [weak self] _ in self?.showMenu(at: NSEvent.mouseLocation) }
         catView.onAction = { [weak self] action in self?.perform(action) }
         catView.onWake = { [weak self] in
             guard let self else { return }
@@ -58,7 +54,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         updateDeskMode()
         focus = FocusCompanion(physics: catView.physics)
-        catView.drawOverlay = { [weak self] ctx in self?.focus.draw(in: ctx) }
+        catView.drawOverlay = { [weak self] ctx in
+            guard let self else { return }
+            self.focus.draw(in: ctx, theme: UiTheme.forOutfit(self.overlayWindow.catView.physics.outfit))
+        }
         focus.onNotice = { [weak self] notice in
             guard let self, !self.isPetVisible else { return }
             self.showInMenuBar("\(notice.title)，\(notice.detail)")
@@ -257,10 +256,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let button = statusItem.button {
             button.image = makeMenuBarCatIcon()
             button.toolTip = "SachiCat 黑猫键盘桌宠"
+            button.target = self
+            button.action = #selector(statusItemClicked)
+            button.sendAction(on: [.leftMouseDown, .rightMouseDown])
         }
-        let menu = NSMenu()
-        menu.delegate = self
-        statusItem.menu = menu
     }
 
     /// The cat is hidden, so its bubble cannot be seen: show the message beside the menu bar icon.
@@ -276,15 +275,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.autoenablesItems = false
-        menu.removeAllItems()
-        for item in buildMenu().items {
-            item.menu?.removeItem(item)
-            menu.addItem(item)
-        }
+    @objc private func statusItemClicked() {
+        guard !CatMenu.justClosed else { return }
+        guard let button = statusItem.button, let window = button.window else { return showMenu(at: NSEvent.mouseLocation) }
+        let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
+        showMenu(at: CGPoint(x: frame.minX, y: frame.minY - 4))
     }
 
+    private func showMenu(at point: CGPoint) {
+        CatMenu.show(at: point, theme: {
+            UiTheme.forOutfit(CatSettings.shared.holidayOutfits ? Season.outfit(on: Date()) : .none)
+        }, build: { [weak self] in self?.buildMenu() ?? NSMenu() })
+    }
+
+    /// Appends a line with a look of its own; plain NSMenuItems work too and are drawn as ordinary rows.
+    @discardableResult
+    private func add(_ menu: NSMenu, _ kind: MenuKind, _ title: String, _ action: Selector? = nil, value: String = "",
+                     on: Bool = false, enabled: Bool = true, tag: Int = 0, object: Any? = nil,
+                     color: NSColor? = nil, icon: MenuIcon? = nil) -> StyledMenuItem {
+        let item = StyledMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.kind = kind
+        item.value = value
+        item.state = on ? .on : .off
+        item.isEnabled = enabled
+        item.tag = tag
+        item.representedObject = object
+        item.color = color
+        item.icon = icon
+        menu.addItem(item)
+        return item
+    }
+
+    /// What is in the menu; CatMenu draws it. Keep the grouping in step with buildMenu() in windows/src/main.cpp.
     private func buildMenu() -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -292,213 +315,144 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let settings = CatSettings.shared
         let physics = overlayWindow.catView.physics
 
-        // Status header
-        let statusPrefix = engine.status == .needsPermission ? "⚠️" : "🟢"
-        let statusItem = NSMenuItem(title: "\(statusPrefix) \(engine.status.rawValue)", action: engine.status == .needsPermission ? #selector(openInputMonitoringSettings) : nil, keyEquivalent: "")
-        statusItem.target = self
-        statusItem.isEnabled = statusItem.action != nil
-        menu.addItem(statusItem)
-
         if engine.status == .needsPermission {
-            let grantItem = NSMenuItem(title: "🔑 前往系统设置开启「输入监控」...", action: #selector(openInputMonitoringSettings), keyEquivalent: "")
-            grantItem.target = self
-            menu.addItem(grantItem)
+            add(menu, .note, "还没有「输入监控」权限，点这里去系统设置开启", #selector(openInputMonitoringSettings))
+            add(menu, .row, "授权后重启 SachiCat", #selector(relaunchApp))
         }
+        let count = NumberFormatter.localizedString(from: NSNumber(value: engine.totalKeystrokesToday), number: .decimal)
+        add(menu, .stats, count, value: "KPM \(engine.currentKPM) · 摸猫 \(physics.totalPetSessions) 次")
 
-        // Live stats
-        let statsTitle = "⌨️ 今日击键 \(engine.totalKeystrokesToday)  ·  KPM \(engine.currentKPM)  ·  摸猫 \(physics.totalPetSessions) 次"
-        let statsItem = NSMenuItem(title: statsTitle, action: nil, keyEquivalent: "")
-        statsItem.isEnabled = false
-        menu.addItem(statsItem)
-
-        menu.addItem(.separator())
-
-        // Visibility & Interactive modes
-        let visItem = NSMenuItem(title: isPetVisible ? "隐藏小黑猫" : "显示小黑猫", action: #selector(toggleVisibility), keyEquivalent: "")
-        visItem.target = self
-        menu.addItem(visItem)
-
-        let clickThroughItem = NSMenuItem(title: "完全鼠标穿透 (按住 ⌥Option 可临时右键/拖动)", action: #selector(toggleClickThrough), keyEquivalent: "")
-        clickThroughItem.target = self
-        clickThroughItem.state = settings.fullClickThrough ? .on : .off
-        menu.addItem(clickThroughItem)
-
-        let fullscreenItem = NSMenuItem(title: "全屏游戏/应用置顶显示", action: #selector(toggleFullScreenOverlay), keyEquivalent: "")
-        fullscreenItem.target = self
-        fullscreenItem.state = settings.fullScreenOverlay ? .on : .off
-        menu.addItem(fullscreenItem)
-
-        let autoStartItem = NSMenuItem(title: "开机自动启动", action: #selector(toggleAutoStart), keyEquivalent: "")
-        autoStartItem.target = self
-        autoStartItem.state = isAutoStartEnabled() ? .on : .off
-        menu.addItem(autoStartItem)
-
-        menu.addItem(.separator())
-
-        // Features
         let rest: PetAction = physics.sleeping ? .wake : .sleep
-        let actions: [PetAction] = [.treat, rest, .doubleClickWake, .music, .hide]
-        for action in actions {
-            let title: String
-            switch action {
-            case .music: title = physics.listening ? "停止听音乐" : action.title
-            case .hide: title = settings.showControls ? "隐藏控件" : "显示控件"
-            default: title = action.title
-            }
-            let item = NSMenuItem(title: title, action: #selector(selectPetAction(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = action.rawValue
-            item.isEnabled = physics.canPerform(action)
-            if action == .doubleClickWake { item.state = settings.doubleClickWake ? .on : .off }
-            menu.addItem(item)
+        for action in [PetAction.treat, rest, .music] {
+            add(menu, .tile, action.title, #selector(selectPetAction(_:)), on: action == .music && physics.listening,
+                enabled: physics.canPerform(action), object: action.rawValue, icon: .action(action))
+        }
+        menu.addItem(focus.menuTile())
+        let modes: [(String, DeskMode)] = [("自动", .automatic), ("键鼠", .keyboard), ("数位板", .tablet), ("摇杆", .arcade)]
+        for (title, mode) in modes {
+            add(menu, .segment, title, #selector(selectDeskMode(_:)), on: settings.deskMode == mode, tag: mode.rawValue)
+        }
+        if physics.tabletMode { add(menu, .row, "清空画板", #selector(clearTablet)) }
+        menu.addItem(.separator())
+
+        func submenu(_ title: String, _ fill: (NSMenu) -> Void) {
+            let sub = NSMenu()
+            sub.autoenablesItems = false
+            fill(sub)
+            add(menu, .row, title).submenu = sub
         }
         menu.addItem(focus.menuItem())
-        // Desk modes, listed the same way as the Windows menu.
-        let deskModes: [(String, DeskMode)] = [("自动识别绘画窗口和文字输入", .automatic), ("键鼠模式", .keyboard),
-                                               ("数位板模式", .tablet), ("街机摇杆模式", .arcade)]
-        for (title, mode) in deskModes {
-            let item = NSMenuItem(title: title, action: #selector(selectDeskMode(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = mode.rawValue
-            item.state = settings.deskMode == mode ? .on : .off
-            menu.addItem(item)
+        submenu("装扮") { look in
+            add(look, .caption, "皮肤")
+            for coat in CatCoatTheme.allCases {
+                add(look, .choice, coat.rawValue, #selector(selectCoatTheme(_:)), on: settings.coatTheme == coat, object: coat.rawValue)
+            }
+            add(look, .caption, "键盘配色", value: settings.activeKeyboardTheme.rawValue)
+            for theme in KeyboardTheme.allCases {
+                let color: Int
+                switch theme {
+                case .classicMilk: color = 0xF7B329
+                case .midnightHacker: color = 0x363840
+                case .retroCream: color = 0xE6E0D1
+                case .dopeyBlue: color = 0x9AADE9
+                }
+                add(look, .swatch, theme.rawValue, #selector(selectKeyboardTheme(_:)), on: settings.activeKeyboardTheme == theme,
+                    object: theme.rawValue, color: UiTheme.hex(color))
+            }
+            add(look, .caption, "瞳色", value: settings.eyeTheme.rawValue)
+            for eye in EyeColorTheme.allCases {
+                add(look, .swatch, eye.rawValue, #selector(selectEyeTheme(_:)), on: settings.eyeTheme == eye,
+                    object: eye.rawValue, color: eye.primaryColor)
+            }
+            add(look, .caption, "尺寸")
+            for (title, scale) in [("0.65", 0.65), ("0.85", 0.85), ("1.0", 1.0), ("1.25", 1.25), ("1.5", 1.5)] {
+                add(look, .segment, title, #selector(selectScale(_:)), on: abs(Double(settings.scale) - scale) < 0.05,
+                    object: NSNumber(value: scale))
+            }
+            add(look, .toggle, "节日装扮", #selector(toggleHolidayOutfits), on: settings.holidayOutfits)
         }
-        if physics.tabletMode {
-            let clearItem = NSMenuItem(title: "清空画板", action: #selector(clearTablet), keyEquivalent: "")
-            clearItem.target = self
-            menu.addItem(clearItem)
+        submenu("互动和气泡") { play in
+            add(play, .toggle, "按键气泡", #selector(toggleKeyBadges), on: settings.showKeyBadges)
+            add(play, .toggle, "鼠标点击气泡", #selector(toggleMouseBadges), on: settings.showMouseBadges)
+            add(play, .toggle, "键盘字符", #selector(toggleKeyLegends), on: settings.showKeyLegends)
+            if settings.coatTheme != .dopeyCat {
+                add(play, .toggle, "高速打字彩蛋（左脚和尾巴）", #selector(toggleFootEgg), on: settings.footEasterEgg)
+                add(play, .toggle, "摸头和摸背闭眼互动", #selector(togglePetInteraction), on: settings.petInteraction)
+            }
+            add(play, .toggle, PetAction.doubleClickWake.title, #selector(selectPetAction(_:)), on: settings.doubleClickWake,
+                object: PetAction.doubleClickWake.rawValue)
+            add(play, .row, "演示打字动画", #selector(runDemoBurst), enabled: physics.usingDesk)
         }
-        let captureItem = NSMenuItem(title: "直播采集", action: nil, keyEquivalent: "")
-        let captureMenu = NSMenu()
-        for (title, selection) in [("透明窗口", 0), ("绿幕窗口（色度键）", 1)] {
-            let item = NSMenuItem(title: title, action: #selector(selectCaptureMode(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = selection
-            item.state = settings.greenScreenCapture == (selection == 1) ? .on : .off
-            captureMenu.addItem(item)
+        submenu("窗口和直播") { window in
+            add(window, .toggle, "显示控件", #selector(selectPetAction(_:)), on: settings.showControls, object: PetAction.hide.rawValue)
+            add(window, .toggle, "全屏游戏和应用上也置顶", #selector(toggleFullScreenOverlay), on: settings.fullScreenOverlay)
+            add(window, .toggle, "完全鼠标穿透", #selector(toggleClickThrough), on: settings.fullClickThrough)
+            add(window, .caption, "按住 ⌥Option 可临时右键和拖动")
+            window.addItem(.separator())
+            add(window, .caption, "直播采集")
+            add(window, .choice, "透明窗口", #selector(selectCaptureMode(_:)), on: !settings.greenScreenCapture, tag: 0)
+            add(window, .choice, "绿幕窗口（色度键）", #selector(selectCaptureMode(_:)), on: settings.greenScreenCapture, tag: 1)
+            window.addItem(.separator())
+            add(window, .row, "重置位置到右下角", #selector(resetPosition))
         }
-        captureItem.submenu = captureMenu
-        menu.addItem(captureItem)
+        submenu("系统") { system in
+            add(system, .toggle, "开机自动启动", #selector(toggleAutoStart), on: isAutoStartEnabled())
+            add(system, .row, "重启 SachiCat", #selector(relaunchApp), value: "授权后刷新")
+            system.addItem(.separator())
+            add(system, .row, "前往 GitHub 检查更新", #selector(openReleasePage), value: "v\(currentAppVersion)")
+        }
         menu.addItem(.separator())
-
-        let badgesItem = NSMenuItem(title: "显示按键气泡 ([S] [W] [⇧])", action: #selector(toggleKeyBadges), keyEquivalent: "")
-        badgesItem.target = self
-        badgesItem.state = settings.showKeyBadges ? .on : .off
-        menu.addItem(badgesItem)
-
-        let mouseBadgesItem = NSMenuItem(title: "显示鼠标点击气泡 ([左键] [右键])", action: #selector(toggleMouseBadges), keyEquivalent: "")
-        mouseBadgesItem.target = self
-        mouseBadgesItem.state = settings.showMouseBadges ? .on : .off
-        menu.addItem(mouseBadgesItem)
-
-        let legendsItem = NSMenuItem(title: "显示键盘字符", action: #selector(toggleKeyLegends), keyEquivalent: "")
-        legendsItem.target = self
-        legendsItem.state = settings.showKeyLegends ? .on : .off
-        menu.addItem(legendsItem)
-
-        if settings.coatTheme != .dopeyCat {
-            let footItem = NSMenuItem(title: "高速打字彩蛋（左脚和尾巴）", action: #selector(toggleFootEgg), keyEquivalent: "")
-            footItem.target = self
-            footItem.state = settings.footEasterEgg ? .on : .off
-            menu.addItem(footItem)
-
-            let petItem = NSMenuItem(title: "摸头/摸背闭眼互动", action: #selector(togglePetInteraction), keyEquivalent: "")
-            petItem.target = self
-            petItem.state = settings.petInteraction ? .on : .off
-            menu.addItem(petItem)
-
-        }
-        let outfitItem = NSMenuItem(title: "节日装扮", action: #selector(toggleHolidayOutfits), keyEquivalent: "")
-        outfitItem.target = self
-        outfitItem.state = settings.holidayOutfits ? .on : .off
-        menu.addItem(outfitItem)
-        menu.addItem(.separator())
-
-        // Scale submenu
-        let scaleMenu = NSMenu()
-        let scales: [(String, CGFloat)] = [
-            ("迷你 (0.65x)", 0.65),
-            ("偏小 (0.85x)", 0.85),
-            ("标准 (1.0x)", 1.0),
-            ("偏大 (1.25x)", 1.25),
-            ("超大 (1.5x)", 1.5)
-        ]
-        for (title, val) in scales {
-            let item = NSMenuItem(title: title, action: #selector(selectScale(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = NSNumber(value: Double(val))
-            item.state = abs(settings.scale - val) < 0.05 ? .on : .off
-            scaleMenu.addItem(item)
-        }
-        let scaleParent = NSMenuItem(title: "尺寸大小", action: nil, keyEquivalent: "")
-        scaleParent.submenu = scaleMenu
-        menu.addItem(scaleParent)
-
-        // Cat coat submenu: original skins plus approved shorthair and orange-white.
-        let coatMenu = NSMenu()
-        for coat in CatCoatTheme.allCases {
-            let item = NSMenuItem(title: coat.rawValue, action: #selector(selectCoatTheme(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = coat.rawValue
-            item.state = settings.coatTheme == coat ? .on : .off
-            coatMenu.addItem(item)
-        }
-        let coatParent = NSMenuItem(title: "猫咪皮肤 🐱", action: nil, keyEquivalent: "")
-        coatParent.submenu = coatMenu
-        menu.addItem(coatParent)
-
-        // Keyboard Theme submenu
-        let kbMenu = NSMenu()
-        for theme in KeyboardTheme.allCases {
-            let item = NSMenuItem(title: theme.rawValue, action: #selector(selectKeyboardTheme(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = theme.rawValue
-            item.state = settings.activeKeyboardTheme == theme ? .on : .off
-            kbMenu.addItem(item)
-        }
-        let kbParent = NSMenuItem(title: "键盘配色", action: nil, keyEquivalent: "")
-        kbParent.submenu = kbMenu
-        menu.addItem(kbParent)
-
-        // Eye Color submenu
-        let eyeMenu = NSMenu()
-        for eye in EyeColorTheme.allCases {
-            let item = NSMenuItem(title: eye.rawValue, action: #selector(selectEyeTheme(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = eye.rawValue
-            item.state = settings.eyeTheme == eye ? .on : .off
-            eyeMenu.addItem(item)
-        }
-        let eyeParent = NSMenuItem(title: "瞳色切换", action: nil, keyEquivalent: "")
-        eyeParent.submenu = eyeMenu
-        menu.addItem(eyeParent)
-
-        menu.addItem(.separator())
-
-        let demoItem = NSMenuItem(title: "🎬 演示打字 + 摸猫动画", action: #selector(runDemoBurst), keyEquivalent: "")
-        demoItem.target = self
-        demoItem.isEnabled = physics.usingDesk
-        menu.addItem(demoItem)
-
-        let resetPosItem = NSMenuItem(title: "重置位置到右下角", action: #selector(resetPosition), keyEquivalent: "")
-        resetPosItem.target = self
-        menu.addItem(resetPosItem)
-
-        let relaunchItem = NSMenuItem(title: "重启 SachiCat (授权后刷新)", action: #selector(relaunchApp), keyEquivalent: "")
-        relaunchItem.target = self
-        menu.addItem(relaunchItem)
-
-        let checkItem = NSMenuItem(title: "检查更新（前往 GitHub 发布页）· SachiCat v\(currentAppVersion)", action: #selector(openReleasePage), keyEquivalent: "")
-        checkItem.target = self
-        menu.addItem(checkItem)
-
-        menu.addItem(.separator())
-
-        let quitItem = NSMenuItem(title: "退出 SachiCat", action: #selector(quitApp), keyEquivalent: "q")
-        quitItem.target = self
-        menu.addItem(quitItem)
-
+        add(menu, .half, isPetVisible ? "隐藏小猫" : "显示小猫", #selector(toggleVisibility))
+        add(menu, .half, "退出 SachiCat", #selector(quitApp))
         return menu
+    }
+
+    /// Headless picture of the icon bar, bubbles and every menu panel, one PNG per look.
+    static func renderInterface(to directory: String) {
+        _ = NSApplication.shared
+        let delegate = AppDelegate()
+        delegate.overlayWindow = OverlayWindow()
+        let physics = delegate.overlayWindow.catView.physics
+        delegate.focus = FocusCompanion(physics: physics)
+        for (i, badge) in [("W", 262.0, 150.0), ("S", 225.0, 205.0), ("A", 292.0, 205.0)].enumerated() {
+            physics.floatingKeycaps.append(FloatingKeycap(id: i, label: badge.0, position: CGPoint(x: badge.1, y: badge.2),
+                                                          velocity: .zero, age: 0.3, rotation: 0))
+        }
+        for (name, outfit) in [("christmas", Season.Outfit.santaHat), ("everyday", .none)] {
+            physics.outfit = outfit
+            let theme = UiTheme.forOutfit(outfit), menu = delegate.buildMenu()
+            let size = CGSize(width: 1000, height: 1020), scale: CGFloat = 2
+            guard let ctx = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+            ctx.translateBy(x: 0, y: size.height * scale)
+            ctx.scaleBy(x: scale, y: -scale)
+            ctx.setFillColor(UiTheme.hex(0xBAC4C2).cgColor)
+            ctx.fill(CGRect(origin: .zero, size: size))
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+            func panel(_ menu: NSMenu, main: Bool, x: CGFloat, y: CGFloat) -> CGFloat {
+                let layout = MenuPanelLayout(menu: menu, main: main, theme: theme)
+                ctx.saveGState()
+                ctx.translateBy(x: x, y: y)
+                layout.draw(in: ctx, hover: nil, pressed: nil, openSub: nil)
+                ctx.restoreGState()
+                return y + layout.size.height + 30
+            }
+            _ = panel(menu, main: true, x: 24, y: 24)
+            var next: [CGFloat] = [24, 24]
+            for (i, sub) in menu.items.compactMap(\.submenu).enumerated() {
+                let column = i < 2 ? 0 : 1
+                next[column] = panel(sub, main: false, x: 350 + CGFloat(column) * 316, y: next[column])
+            }
+            ctx.saveGState()
+            ctx.translateBy(x: -10, y: 560)
+            CatRenderer.draw(in: ctx, physics: physics, showPermissionPill: false)
+            CatRenderer.drawControls(in: ctx, physics: physics, mode: .automatic, hover: .sleep, held: nil, showTip: true)
+            ctx.restoreGState()
+            guard let image = ctx.makeImage() else { continue }
+            let url = URL(fileURLWithPath: directory).appendingPathComponent("ui-\(name).png")
+            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
+        }
     }
 
     // MARK: - Actions

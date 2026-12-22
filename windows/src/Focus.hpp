@@ -3,10 +3,12 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <string>
+#include "CatMenu.hpp"
 #include "CatPhysics.hpp"
 #include "CatRenderer.hpp"
 #include "FocusTimer.hpp"
 #include "Stats.hpp"
+#include "UiTheme.hpp"
 
 // The focus companion: runs focus::Timer, poses the cat for each phase, and draws the small
 // countdown and speech bubble. macOS counterpart: Sources/Focus.swift.
@@ -158,35 +160,45 @@ public:
         return true;
     }
 
+    /// The big button at the top of the menu.
+    void appendTile(HMENU menu) const {
+        const bool running = timer.phase() != Phase::Off;
+        catmenu::add(menu, catmenu::Kind::Tile, CMD_START_STOP, running ? L"结束专注" : L"专注", running ? MF_CHECKED : 0,
+                     catmenu::FocusIcon);
+    }
+
+    /// One panel, because the styled menu has a single level of submenus.
     void appendMenu(HMENU parent) const {
-        const auto check = [](bool on) -> UINT { return MF_STRING | (on ? MF_CHECKED : 0); };
+        using catmenu::Kind;
+        using catmenu::add;
+        const auto on = [](bool value) -> UINT { return value ? MF_CHECKED : 0; };
         HMENU menu = CreatePopupMenu();
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, statusText().c_str());
-        const std::wstring start = L"开始专注（" + std::to_wstring(settings.focusMinutes) + L" 分钟）";
-        AppendMenuW(menu, MF_STRING, CMD_START_STOP, timer.phase() == Phase::Off ? start.c_str() : L"结束专注");
-        if (timer.phase() == Phase::Focus) AppendMenuW(menu, MF_STRING, CMD_PAUSE, timer.paused() ? L"继续" : L"暂停");
-        if (timer.phase() == Phase::Break) AppendMenuW(menu, MF_STRING, CMD_SKIP_BREAK, L"跳过休息");
+        add(menu, Kind::Caption, 0, statusText());
+        if (timer.phase() == Phase::Off) add(menu, Kind::Row, CMD_START_STOP, L"开始专注\t" + std::to_wstring(settings.focusMinutes) + L" 分钟");
+        if (timer.phase() == Phase::Focus) add(menu, Kind::Row, CMD_PAUSE, timer.paused() ? L"继续" : L"暂停");
+        if (timer.phase() == Phase::Break) add(menu, Kind::Row, CMD_SKIP_BREAK, L"跳过休息");
+        if (timer.phase() != Phase::Off) add(menu, Kind::Row, CMD_START_STOP, L"结束专注");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        for (UINT i = 0; i < std::size(Lengths); ++i) {
-            const std::wstring label = L"专注 " + std::to_wstring(Lengths[i].focus) + L" 分钟，休息 " +
-                                       std::to_wstring(Lengths[i].rest) + L" 分钟";
-            AppendMenuW(menu, check(settings.focusMinutes == Lengths[i].focus && settings.breakMinutes == Lengths[i].rest),
-                        CMD_LENGTH_FIRST + i, label.c_str());
-        }
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        add(menu, Kind::Caption, 0, L"每轮时长\t专注 " + std::to_wstring(settings.focusMinutes) + L" 分，休息 " +
+                                    std::to_wstring(settings.breakMinutes) + L" 分");
+        for (UINT i = 0; i < std::size(Lengths); ++i)
+            add(menu, Kind::Segment, CMD_LENGTH_FIRST + i, std::to_wstring(Lengths[i].focus) + L" + " + std::to_wstring(Lengths[i].rest),
+                on(settings.focusMinutes == Lengths[i].focus && settings.breakMinutes == Lengths[i].rest));
         appendIntervals(menu, L"喝水提醒", CMD_DRINK_FIRST, settings.drinkMinutes);
         appendIntervals(menu, L"久坐提醒", CMD_SIT_FIRST, settings.sitMinutes);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, check(settings.showTimer), CMD_SHOW_TIMER, L"在小猫旁显示剩余时间");
-        AppendMenuW(menu, check(settings.sound), CMD_SOUND, L"提示音");
-        AppendMenuW(parent, MF_POPUP, reinterpret_cast<UINT_PTR>(menu), L"专注陪伴");
+        add(menu, Kind::Toggle, CMD_SHOW_TIMER, L"在小猫旁显示剩余时间", on(settings.showTimer));
+        add(menu, Kind::Toggle, CMD_SOUND, L"提示音", on(settings.sound));
+        const bool counting = timer.phase() == Phase::Focus || timer.phase() == Phase::Break;
+        const std::wstring title = counting ? L"专注陪伴\t还剩 " + std::to_wstring(timer.minutesLeft()) + L" 分钟" : L"专注陪伴";
+        AppendMenuW(parent, MF_POPUP, reinterpret_cast<UINT_PTR>(menu), title.c_str());
     }
 
     /// Draws over the finished cat, in the same 360 x 320 canvas units.
-    void draw(Gdiplus::Graphics& g, double now) const {
+    void draw(Gdiplus::Graphics& g, double now, const ui::Theme& theme) const {
         const float shown = bubbleOpacity(now);
-        if (shown > 0.01f) drawBubble(g, shown);
-        else if (settings.showTimer && (timer.phase() == Phase::Focus || timer.phase() == Phase::Break)) drawCountdown(g);
+        if (shown > 0.01f) drawBubble(g, theme, shown);
+        else if (settings.showTimer && (timer.phase() == Phase::Focus || timer.phase() == Phase::Break)) drawCountdown(g, theme);
     }
 
 private:
@@ -224,23 +236,22 @@ private:
     }
 
     std::wstring statusText() const {
-        const std::wstring left = L" · 还剩 " + std::to_wstring(timer.minutesLeft()) + L" 分钟";
+        const std::wstring left = L"\t还剩 " + std::to_wstring(timer.minutesLeft()) + L" 分钟";
         switch (timer.phase()) {
             case Phase::Focus: return (timer.paused() ? L"已暂停" : L"专注中") + left;
             case Phase::Break: return L"休息中" + left;
             case Phase::Ready: return L"休息结束，动动键盘或鼠标继续";
             case Phase::Off: break;
         }
-        return L"今日专注 " + std::to_wstring(roundsToday()) + L" 轮 · " + std::to_wstring(minutesToday()) + L" 分钟";
+        return L"今日专注\t" + std::to_wstring(roundsToday()) + L" 轮，" + std::to_wstring(minutesToday()) + L" 分钟";
     }
 
-    static void appendIntervals(HMENU parent, const wchar_t* title, UINT first, int current) {
-        HMENU menu = CreatePopupMenu();
-        for (UINT i = 0; i < std::size(Intervals); ++i) {
-            const std::wstring label = Intervals[i] ? L"每 " + std::to_wstring(Intervals[i]) + L" 分钟" : L"关闭";
-            AppendMenuW(menu, MF_STRING | (Intervals[i] == current ? MF_CHECKED : 0), first + i, label.c_str());
-        }
-        AppendMenuW(parent, MF_POPUP, reinterpret_cast<UINT_PTR>(menu), title);
+    static void appendIntervals(HMENU menu, const wchar_t* title, UINT first, int current) {
+        using catmenu::Kind;
+        catmenu::add(menu, Kind::Caption, 0, std::wstring(title) + (current ? L"\t每 " + std::to_wstring(current) + L" 分钟" : L"\t关闭"));
+        for (UINT i = 0; i < std::size(Intervals); ++i)
+            catmenu::add(menu, Kind::Segment, first + i, Intervals[i] ? std::to_wstring(Intervals[i]) : L"关",
+                         Intervals[i] == current ? MF_CHECKED : 0);
     }
 
     void recordRound(int minutes) {
@@ -274,20 +285,13 @@ private:
         RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&data), sizeof(data));
     }
 
-    static void roundedRect(Gdiplus::GraphicsPath& path, float x, float y, float w, float h, float r) {
-        const float d = r * 2.0f;
-        path.AddArc(x, y, d, d, 180.0f, 90.0f);
-        path.AddArc(x + w - d, y, d, d, 270.0f, 90.0f);
-        path.AddArc(x + w - d, y + h - d, d, d, 0.0f, 90.0f);
-        path.AddArc(x, y + h - d, d, d, 90.0f, 90.0f);
-        path.CloseFigure();
+    static Gdiplus::Color fade(Gdiplus::Color c, float opacity) {
+        return Gdiplus::Color(static_cast<BYTE>(c.GetA() * opacity), c.GetR(), c.GetG(), c.GetB());
     }
+    /// The same outline as the key bubbles.
+    static Gdiplus::Color outline(const ui::Theme& theme) { return theme.christmas ? theme.capEdge : ui::rgb(0x26262B); }
 
-    static Gdiplus::Color shade(int r, int g, int b, float opacity) {
-        return Gdiplus::Color(static_cast<BYTE>(255.0f * opacity), static_cast<BYTE>(r), static_cast<BYTE>(g), static_cast<BYTE>(b));
-    }
-
-    void drawBubble(Gdiplus::Graphics& g, float opacity) const {
+    void drawBubble(Gdiplus::Graphics& g, const ui::Theme& theme, float opacity) const {
         using namespace Gdiplus;
         const Font& titleFont = CatRenderer::cachedFont(L"Microsoft YaHei UI", 12.0f, FontStyleBold);
         const Font& detailFont = CatRenderer::cachedFont(L"Microsoft YaHei UI", 10.5f, FontStyleRegular);
@@ -298,10 +302,10 @@ private:
         const float height = 38.0f, centre = CatPhysics::SeatAnchor.x, top = 4.0f;
         GraphicsPath shape;
         shape.SetFillMode(FillModeWinding);
-        roundedRect(shape, centre - width * 0.5f, top, width, height, 9.0f);
+        ui::roundRect(shape, centre - width * 0.5f, top, width, height, 9.0f);
         const PointF tail[] = {{centre - 6.0f, top + height}, {centre, top + height + 7.0f}, {centre + 6.0f, top + height}};
-        SolidBrush paper(shade(249, 248, 243, opacity)), ink(shade(31, 31, 36, opacity)), soft(shade(96, 94, 100, opacity));
-        Pen rim(shade(41, 41, 46, opacity), 1.45f);
+        SolidBrush paper(fade(theme.cap, opacity)), ink(fade(theme.capInk, opacity)), soft(fade(ui::mix(theme.cap, theme.capInk, 0.68f), opacity));
+        Pen rim(fade(outline(theme), opacity), 1.45f);
         g.DrawPath(&rim, &shape);
         g.FillPath(&paper, &shape);
         g.FillPolygon(&paper, tail, 3);
@@ -314,22 +318,22 @@ private:
     }
 
     /// A ring that empties as time passes, with whole minutes so nothing ticks in the corner of your eye.
-    void drawCountdown(Gdiplus::Graphics& g) const {
+    void drawCountdown(Gdiplus::Graphics& g, const ui::Theme& theme) const {
         using namespace Gdiplus;
         const float opacity = timer.paused() ? 0.55f : 0.92f;
         const float left = 250.0f, top = 46.0f, width = 58.0f, height = 22.0f;
         GraphicsPath shape;
-        roundedRect(shape, left, top, width, height, 11.0f);
-        SolidBrush paper(shade(249, 248, 243, opacity)), ink(shade(31, 31, 36, opacity));
-        Pen rim(shade(41, 41, 46, opacity), 1.2f);
+        ui::roundRect(shape, left, top, width, height, 11.0f);
+        SolidBrush paper(fade(theme.cap, opacity)), ink(fade(theme.capInk, opacity));
+        Pen rim(fade(outline(theme), opacity), 1.2f);
         g.FillPath(&paper, &shape);
         g.DrawPath(&rim, &shape);
         const RectF ring(left + 6.0f, top + 5.5f, 11.0f, 11.0f);
-        Pen track(shade(214, 210, 202, opacity), 2.6f);
+        Pen track(fade(ui::mix(theme.cap, theme.capEdge, 0.7f), opacity), 2.6f);
         const bool focusing = timer.phase() == Phase::Focus;
-        Pen left_(focusing ? shade(224, 92, 72, opacity) : shade(98, 168, 116, opacity), 2.6f);
+        Pen remaining(fade(focusing ? theme.lit : ui::mix(theme.cap, theme.capInk, 0.45f), opacity), 2.6f);
         g.DrawEllipse(&track, ring);
-        g.DrawArc(&left_, ring, -90.0f, 360.0f * timer.fraction());
+        g.DrawArc(&remaining, ring, -90.0f, 360.0f * timer.fraction());
         StringFormat centred;
         centred.SetAlignment(StringAlignmentCenter);
         centred.SetLineAlignment(StringAlignmentCenter);
