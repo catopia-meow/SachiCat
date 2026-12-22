@@ -11,6 +11,7 @@
 #include <string>
 #include "CatPhysics.hpp"
 #include "DopeyCat.hpp"
+#include "Outfits.hpp"
 #include "../../shared/CoatPatterns.hpp"
 
 enum class CatHitZone {
@@ -252,6 +253,7 @@ public:
         if (settings.coatTheme == CatCoatTheme::DopeyCat && dragging) {
             DopeyArt::eggTrail(g, CatPhysics::SeatAnchor.x, 155, physics);
             DopeyArt::egg(g, CatPhysics::SeatAnchor.x, 155, physics.eggRoll);
+            DopeyArt::eggHat(g, CatPhysics::SeatAnchor.x, 155, physics);
             return;
         }
         float breath = physics.breathingOffset();
@@ -288,7 +290,9 @@ public:
             if (physics.headphones() > 0.015f) {
                 g.ScaleTransform(1.14f, 1.10f);
                 drawHeadphones(g, physics.headphones(), 0, settings.eyeTheme);
+                g.ScaleTransform(1.0f / 1.14f, 1.0f / 1.10f);
             }
+            DopeyArt::hat(g, physics);
             g.Restore(state);
             if (settings.arcadeMode && physics.usingDesk()) drawArcade(g, physics, settings.activeKeyboardTheme());
             const bool stylus = settings.tabletMode && physics.usingDesk() && !physics.doingDopeyGesture();
@@ -331,7 +335,7 @@ private:
             if (turn < 0.60f) drawHeadFeatures(g, headCenter, physics, settings.eyeTheme, settings.coatTheme);
             drawTurningPaws(g, seatX, seatY, step, turn, settings.coatTheme, physics);
         }
-
+        Outfits::wearOnHead(g, headCenter, physics);
     }
 
     static Pt headPosition(const CatPhysics& physics) {

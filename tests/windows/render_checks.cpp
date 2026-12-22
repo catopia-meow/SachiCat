@@ -173,6 +173,29 @@ static void eggTrailFollowsAndFades() {
     CHECK(physics.eggTrail.empty(), "The egg trail should fade out once the drag stops moving");
 }
 
+static void santaHatFollowsTheCalendar() {
+    CHECK(!season::isChristmas(11, 30) && season::isChristmas(12, 1), "Christmas should start on December 1");
+    CHECK(season::isChristmas(12, 26) && !season::isChristmas(12, 27), "Christmas should end after December 26");
+    CHECK(season::outfitFor(12, 24) == season::Outfit::SantaHat, "Christmas Eve should bring the hat");
+    CHECK(season::outfitFor(6, 24) == season::Outfit::None, "Ordinary days should have no outfit");
+
+    auto redPixels = [](const CatPhysics& physics, const CatSettings& settings) {
+        const auto pixels = renderFrame(physics, settings);
+        int red = 0;
+        for (size_t i = 0; i < pixels.size(); i += 4)
+            red += pixels[i + 2] > 150 && pixels[i + 1] < 90 && pixels[i] < 90 && pixels[i + 3] == 255;
+        return red;
+    };
+    for (int coat = 0; coat < (int)CatCoatTheme::DopeyCat; ++coat) {
+        CatPhysics physics;
+        CatSettings settings;
+        settings.coatTheme = (CatCoatTheme)coat;
+        CHECK(redPixels(physics, settings) < 20, "No outfit should mean no hat");
+        physics.outfit = season::Outfit::SantaHat;
+        CHECK(redPixels(physics, settings) > 400, "Every coat should wear the Santa hat");
+    }
+}
+
 int main() {
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token = 0;
@@ -186,6 +209,7 @@ int main() {
     fontsAreCached();
     everyCoatDraws();
     eggTrailFollowsAndFades();
+    santaHatFollowsTheCalendar();
     // Cached fonts are intentionally never freed, so shutting GDI+ down here is safe.
     Gdiplus::GdiplusShutdown(token);
     if (failures) {
