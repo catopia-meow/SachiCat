@@ -60,7 +60,14 @@ enum DopeyArt {
         face(ctx,offended:offended)
     }
 
-    static func hat(_ ctx: CGContext, _ p: CatPhysics) {
+    static func outfit(_ ctx: CGContext, _ p: CatPhysics) {
+        if Outfits.onNeck(p) {
+            ctx.saveGState()
+            ctx.translateBy(x: 0, y: 41)
+            ctx.scaleBy(x: 0.92, y: 0.92)
+            Outfits.redScarf(ctx, halfWidth: 34, dip: 9, front: 1, sway: sin(p.time * 1.7))
+            ctx.restoreGState()
+        }
         Outfits.wear(ctx, p, crownY: -31, scale: 1.15)
     }
 
@@ -147,7 +154,7 @@ enum DopeyArt {
         ctx.rotate(by:pose.angle)
         ctx.scaleBy(x:pose.scale.width,y:pose.scale.height)
         head(ctx)
-        hat(ctx,p)
+        outfit(ctx,p)
         ctx.restoreGState()
     }
 
@@ -185,7 +192,7 @@ enum DopeyArt {
         ctx.translateBy(x:x,y:125+3*lift+2*chew*sin(phase*31))
         ctx.rotate(by:(3*lift-2*chew) * .pi/180)
         head(ctx,offended:p.guardingDango)
-        hat(ctx,p)
+        outfit(ctx,p)
         ctx.restoreGState()
         ctx.saveGState()
         ctx.translateBy(x:center.x,y:center.y)
@@ -268,7 +275,7 @@ enum DopeyArt {
         ctx.translateBy(x:x,y:127+4*sin(raise * .pi)+5*flight*(1-settle))
         ctx.rotate(by:4*flight*(1-settle) * .pi/180)
         head(ctx)
-        hat(ctx,p)
+        outfit(ctx,p)
         ctx.restoreGState()
         let out = CatPhysics.ease(flight)
         let handSpread = 23+9*stance+33*sin(raise * .pi)+18*out*(1-settle)

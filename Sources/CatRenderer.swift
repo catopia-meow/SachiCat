@@ -180,7 +180,7 @@ enum CatRenderer {
                 drawHeadphones(in: ctx, fit: physics.headphones, eye: settings.eyeTheme)
                 ctx.scaleBy(x: 1 / 1.14, y: 1 / 1.10)
             }
-            DopeyArt.hat(ctx, physics)
+            DopeyArt.outfit(ctx, physics)
             ctx.restoreGState()
             if settings.deskMode == .arcade && physics.usingDesk {
                 drawArcade(in: ctx, physics: physics, theme: settings.activeKeyboardTheme)
@@ -246,13 +246,18 @@ enum CatRenderer {
                 drawHindFoot(in: ctx, seatX: seatX, seatY: seatY, physics: physics, coat: coat)
             }
             drawHeadFeatures(in: ctx, center: headCenter, physics: physics, eyeTheme: eye, coat: coat)
+            // Paws hang out from under a scarf, but a raised paw passes in front of it.
+            let pawRaised = physics.washLift > 0 || physics.idlePose.arms > 0 || physics.idlePose.swat > 0
+            if pawRaised { Outfits.wearOnNeck(ctx, head: headCenter, physics) }
             if CatSettings.shared.deskMode == .arcade && physics.usingDesk {
                 drawArcade(in: ctx, physics: physics, theme: CatSettings.shared.activeKeyboardTheme)
             }
             if physics.tabletMode && physics.usingDesk { drawStylus(in: ctx, physics: physics) }
             drawFrontPaws(in: ctx, seatX: seatX, seatY: seatY, breath: breath, physics: physics, coat: coat)
+            if !pawRaised { Outfits.wearOnNeck(ctx, head: headCenter, physics) }
         } else {
             if physics.turn < 0.60 { drawHeadFeatures(in: ctx, center: headCenter, physics: physics, eyeTheme: eye, coat: coat) }
+            Outfits.wearOnNeck(ctx, head: headCenter, physics)
             drawTurningPaws(in: ctx, seatX: seatX, seatY: seatY, physics: physics, coat: coat)
         }
         Outfits.wearOnHead(ctx, head: headCenter, physics)
@@ -1272,9 +1277,50 @@ enum CatRenderer {
 
         // 2. 3D-Projected Whiskers (outer-side whiskers poke out past silhouette when turning!)
         if yawRad < 1.12 { drawWhiskers3D(in: ctx, yawRad: yawRad, pitchRad: pitchRad, physics: physics, coat: coat) }
+        drawMouth(in: ctx, yaw: yawRad, pitch: pitchRad, physics: physics)
         if physics.headphones > 0.015 { drawHeadphones(in: ctx, fit: physics.headphones, eye: eyeTheme) }
 
         ctx.restoreGState()
+    }
+
+    /// The mouth only shows while yawning, and the tongue while washing.
+    private static func drawMouth(in ctx: CGContext, yaw: CGFloat, pitch: CGFloat, physics: CatPhysics) {
+        let pose = physics.idlePose
+        let tongue = rgb(0xE8818B).cgColor
+        if pose.mouth > 0.03 {
+            let top = projectHead3D(x: 0, y: 16.5, z: 31, yawRad: yaw, pitchRad: pitch).pt
+            let w = 6 + 9 * pose.mouth, h = 19 * pose.mouth
+            let mouth = CGMutablePath()
+            mouth.move(to: CGPoint(x: top.x - w * 0.5, y: top.y + 1))
+            mouth.addCurve(to: CGPoint(x: top.x + w * 0.5, y: top.y + 1),
+                           control1: CGPoint(x: top.x - w * 0.3, y: top.y - 1.5),
+                           control2: CGPoint(x: top.x + w * 0.3, y: top.y - 1.5))
+            mouth.addCurve(to: CGPoint(x: top.x - w * 0.5, y: top.y + 1),
+                           control1: CGPoint(x: top.x + w * 0.62, y: top.y + h * 1.32),
+                           control2: CGPoint(x: top.x - w * 0.62, y: top.y + h * 1.32))
+            mouth.closeSubpath()
+            ctx.saveGState()
+            ctx.setFillColor(rgb(0x7A2632).cgColor)
+            ctx.addPath(mouth)
+            ctx.fillPath()
+            ctx.addPath(mouth)
+            ctx.clip()
+            ctx.setFillColor(tongue)
+            ctx.fillEllipse(in: CGRect(x: top.x - w * 0.36, y: top.y + h * 0.52, width: w * 0.72, height: h * 0.8))
+            ctx.setFillColor(rgb(0xFFFDF6).cgColor)
+            for side: CGFloat in [-1, 1] {
+                ctx.addLines(between: [CGPoint(x: top.x + side * w * 0.42, y: top.y - 1),
+                                       CGPoint(x: top.x + side * w * 0.16, y: top.y - 1),
+                                       CGPoint(x: top.x + side * w * 0.29, y: top.y + 4.6 * pose.mouth)])
+                ctx.fillPath()
+            }
+            ctx.restoreGState()
+        }
+        if pose.tongue > 0.03 {
+            let at = projectHead3D(x: 1, y: 21, z: 31, yawRad: yaw, pitchRad: pitch).pt
+            ctx.setFillColor(tongue)
+            ctx.fillEllipse(in: CGRect(x: at.x - 3.4, y: at.y - 1.5, width: 6.8, height: 3 + 7 * pose.tongue))
+        }
     }
 
     private static func faceYaw(_ physics: CatPhysics) -> CGFloat {
@@ -1416,7 +1462,7 @@ enum CatRenderer {
             return
         }
 
-        let rest = max(physics.sleeping ? physics.sleepiness : 0, max(physics.musicEyes, physics.washLift))
+        let rest = max(physics.sleeping ? physics.sleepiness : 0, max(physics.musicEyes, max(physics.washLift, physics.idlePose.eyes)))
         if rest > 0.68 && !physics.angry {
             ctx.setStrokeColor(eyeColor.withAlphaComponent(0.60 * CatPhysics.ease((rest - 0.68) / 0.26)).cgColor)
             ctx.setLineCap(.round); ctx.setLineWidth(1.55)
@@ -1570,7 +1616,7 @@ enum CatRenderer {
             drawIdleFrontLeg(in: ctx, top: CGPoint(x: seatX - 18, y: seatY - 30), bottom: CGPoint(x: seatX - 16, y: seatY + 12), isLeft: true, coat: coat)
         } else {
             let mid = CGPoint(
-                x: (leftShoulder.x + lPos.x) * 0.5 - (physics.leftPawOnMouse ? 8 : 4),
+                x: (leftShoulder.x + lPos.x) * 0.5 - (physics.leftPawOnMouse ? 8 : 4) - 22 * physics.idlePose.arms,
                 y: (leftShoulder.y + lPos.y) * 0.5 - 6
             )
             drawLimb(
@@ -1592,7 +1638,7 @@ enum CatRenderer {
             drawIdleFrontLeg(in: ctx, top: CGPoint(x: seatX + 18, y: seatY - 30), bottom: CGPoint(x: seatX + 16, y: seatY + 12), isLeft: false, coat: coat)
         } else {
             let mid = CGPoint(
-                x: (rightShoulder.x + rPos.x) * 0.5 + 4 + 31 * physics.washLift,
+                x: (rightShoulder.x + rPos.x) * 0.5 + 4 + 31 * physics.washLift + 22 * physics.idlePose.arms,
                 y: (rightShoulder.y + rPos.y) * 0.5 - 6 + 10 * physics.washLift
             )
             drawLimb(

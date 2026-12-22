@@ -292,7 +292,7 @@ public:
                 drawHeadphones(g, physics.headphones(), 0, settings.eyeTheme);
                 g.ScaleTransform(1.0f / 1.14f, 1.0f / 1.10f);
             }
-            DopeyArt::hat(g, physics);
+            DopeyArt::outfit(g, physics);
             g.Restore(state);
             if (settings.arcadeMode && physics.usingDesk()) drawArcade(g, physics, settings.activeKeyboardTheme());
             const bool stylus = settings.tabletMode && physics.usingDesk() && !physics.doingDopeyGesture();
@@ -327,12 +327,17 @@ private:
                 drawHindFoot(g, seatX, seatY, physics, settings.coatTheme);
             }
             drawHeadFeatures(g, headCenter, physics, settings.eyeTheme, settings.coatTheme);
+            // Paws hang out from under a scarf, but a raised paw passes in front of it.
+            const bool pawRaised = physics.washLift() > 0.0f || physics.idlePose().arms > 0.0f || physics.idlePose().swat > 0.0f;
+            if (pawRaised) Outfits::wearOnNeck(g, headCenter, physics);
             if (settings.arcadeMode && physics.usingDesk()) drawArcade(g, physics, settings.activeKeyboardTheme());
             bool holdingStylus = settings.tabletMode && physics.usingDesk();
             if (holdingStylus) drawStylus(g, physics);
             drawFrontPaws(g, seatX, seatY, breath, physics, settings.coatTheme, holdingStylus);
+            if (!pawRaised) Outfits::wearOnNeck(g, headCenter, physics);
         } else {
             if (turn < 0.60f) drawHeadFeatures(g, headCenter, physics, settings.eyeTheme, settings.coatTheme);
+            Outfits::wearOnNeck(g, headCenter, physics);
             drawTurningPaws(g, seatX, seatY, step, turn, settings.coatTheme, physics);
         }
         Outfits::wearOnHead(g, headCenter, physics);
@@ -1236,8 +1241,42 @@ private:
         drawEye3D(g, true, yawRad, pitchRad, physics, eyeTheme, coat);
         drawEye3D(g, false, yawRad, pitchRad, physics, eyeTheme, coat);
         if (yawRad < 1.12f) drawWhiskers3D(g, yawRad, pitchRad, physics, coat);
+        drawMouth(g, yawRad, pitchRad, physics);
         if (physics.headphones() > 0.015f) drawHeadphones(g, physics.headphones(), yawRad, eyeTheme);
         g.Restore(st);
+    }
+
+    /// The mouth only shows while yawning, and the tongue while washing.
+    static void drawMouth(Gdiplus::Graphics& g, float yaw, float pitch, const CatPhysics& physics) {
+        using namespace Gdiplus;
+        const IdlePose& pose = physics.idlePose();
+        SolidBrush tongue(rgb(0xE8818B));
+        if (pose.mouth > 0.03f) {
+            const Pt top = projectHead3D(0.0f, 16.5f, 31.0f, yaw, pitch);
+            const float w = 6.0f + 9.0f * pose.mouth, h = 19.0f * pose.mouth;
+            GraphicsPath mouth;
+            mouth.AddBezier(top.x - w * 0.5f, top.y + 1.0f, top.x - w * 0.3f, top.y - 1.5f,
+                            top.x + w * 0.3f, top.y - 1.5f, top.x + w * 0.5f, top.y + 1.0f);
+            mouth.AddBezier(top.x + w * 0.5f, top.y + 1.0f, top.x + w * 0.62f, top.y + h * 1.32f,
+                            top.x - w * 0.62f, top.y + h * 1.32f, top.x - w * 0.5f, top.y + 1.0f);
+            mouth.CloseFigure();
+            SolidBrush inside(rgb(0x7A2632));
+            g.FillPath(&inside, &mouth);
+            const auto state = g.Save();
+            g.SetClip(&mouth, CombineModeIntersect);
+            g.FillEllipse(&tongue, top.x - w * 0.36f, top.y + h * 0.52f, w * 0.72f, h * 0.8f);
+            SolidBrush tooth(rgb(0xFFFDF6));
+            for (float side : {-1.0f, 1.0f}) {
+                const PointF fang[] = {{top.x + side * w * 0.42f, top.y - 1.0f}, {top.x + side * w * 0.16f, top.y - 1.0f},
+                                       {top.x + side * w * 0.29f, top.y + 4.6f * pose.mouth}};
+                g.FillPolygon(&tooth, fang, 3);
+            }
+            g.Restore(state);
+        }
+        if (pose.tongue > 0.03f) {
+            const Pt at = projectHead3D(1.0f, 21.0f, 31.0f, yaw, pitch);
+            g.FillEllipse(&tongue, at.x - 3.4f, at.y - 1.5f, 6.8f, 3.0f + 7.0f * pose.tongue);
+        }
     }
 
     static void drawHeadphones(Gdiplus::Graphics& g, float fit, float yaw, EyeColorTheme eyes) {
@@ -1320,7 +1359,8 @@ private:
         g.ScaleTransform(foreX, foreY);
 
         bool angry = physics.angry();
-        float relaxed = angry ? 0.0f : std::max({physics.sleepiness, physics.washLift(), physics.musicEyes()});
+        float relaxed = angry ? 0.0f : std::max({physics.sleepiness, physics.washLift(), physics.musicEyes(),
+                                                    physics.idlePose().eyes});
         if (relaxed > 0.68f) {
             GraphicsPath lid;
             addQuadBezier(lid, {-9.5f, 2.0f}, {0.0f, 8.4f}, {9.5f, 2.0f});
@@ -1631,7 +1671,7 @@ private:
         if (physics.usingDesk() && lDist < 6.0f && !physics.leftPawOnMouse && !physics.leftPawTyping) {
             drawIdleFrontLeg(g, { seatX - 18.0f, seatY - 30.0f }, { seatX - 16.0f, seatY + 12.0f }, true, coat);
         } else {
-            Pt mid = { (leftShoulder.x + lPos.x) * 0.5f - (physics.leftPawOnMouse ? 8.0f : 4.0f),
+            Pt mid = { (leftShoulder.x + lPos.x) * 0.5f - (physics.leftPawOnMouse ? 8.0f : 4.0f) - 22.0f * physics.idlePose().arms,
                        (leftShoulder.y + lPos.y) * 0.5f - 6.0f };
             drawLimb(g, leftShoulder, mid, lPos, 19.0f, 13.5f, Limb::LeftForeleg, 0.78f, coat, chestFur);
         }
@@ -1640,7 +1680,7 @@ private:
             drawIdleFrontLeg(g, { seatX + 18.0f, seatY - 30.0f }, { seatX + 16.0f, seatY + 12.0f }, false, coat);
         } else {
             float lift = physics.washLift();
-            Pt mid = { (rightShoulder.x + rPos.x) * 0.5f + 4.0f + 31.0f * lift,
+            Pt mid = { (rightShoulder.x + rPos.x) * 0.5f + 4.0f + 31.0f * lift + 22.0f * physics.idlePose().arms,
                        (rightShoulder.y + rPos.y) * 0.5f - 6.0f + 10.0f * lift };
             drawLimb(g, rightShoulder, mid, rPos, 19.0f, 13.5f, Limb::RightForeleg, 0.78f, coat, chestFur);
         }
