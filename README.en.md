@@ -16,6 +16,8 @@ While nobody uses the keyboard or mouse, the cat washes itself, stretches, yawns
 
 Typing, petting and treats raise the cat's affection (好感度) and unlock 12 achievements and 6 accessories: a bell, a bow tie, an ear bow, a fish clip, a flower crown and a crown. Put them on from 小配饰 (accessories) in the right-click menu; holiday outfits take priority while they are on. 打字日报 (typing report) draws the day or the week as a card you can copy or save as a picture.
 
+On Windows the mouse pointers can become cats too. Turn on **猫猫鼠标指针（跟随皮肤）** (cat pointers) under **装扮** in the right-click menu; it is off by default. Each of the six skins has its own set of 14 pointers, which changes with the skin and eye colour and follows the pointer size chosen in Windows. Your own pointer settings are never modified, so switching it off or quitting SachiCat brings them back. While it is on, Task Manager shows a second SachiCat process whose only job is to restore the pointers if the app crashes or is force-closed. macOS does not let apps change the system pointer, so the Mac version does not have this.
+
 Click the headphones icon to give Orca Cat headphones. It closes its eyes and nods along while audio plays on the default output device, and opens its eyes in silence. Click the headphones again or choose another enabled control to stop. Audio is processed locally in real time.
 
 **专注陪伴** (Focus companion) in the right-click menu is a pomodoro timer. The cat keeps quiet while you work, stretches when time is up, then naps through the break. After the break, any key or mouse input starts the next round. Drink and sitting reminders are off by default and never interrupt a focus round; they wait for the break.
@@ -34,6 +36,7 @@ The cat lowers its frame rate when nobody is using the computer (60fps with inpu
 | Focus companion (pomodoro, drink and sitting reminders) | ✓ | ✓ | — |
 | Stream capture (transparent / green screen) | ✓ | ✓ | — |
 | Affection, achievements, accessories, typing reports | ✓ | ✓ | — |
+| Cat mouse pointers | ✓ | — | — |
 
 In Auto mode, Orca Cat picks up a stylus in supported art apps such as Blender, Krita, and Photoshop. It switches back to the keyboard and mouse when a text field has focus. Select **Check for Updates** in the tray menu to open the [SachiCat releases](https://github.com/catopia-meow/SachiCat/releases) in your default browser.
 

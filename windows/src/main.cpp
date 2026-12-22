@@ -22,6 +22,7 @@
 #include "Stats.hpp"
 #include "ReportWindow.hpp"
 #include "Focus.hpp"
+#include "CatCursors.hpp"
 #include <SachiVersion.h>
 
 #pragma comment(lib, "user32.lib")
@@ -102,6 +103,7 @@ enum MenuCmd : UINT {
     CMD_KB_DOPEY,
     CMD_ARCADE_MODE,
     CMD_TOGGLE_HOLIDAY_OUTFITS,
+    CMD_TOGGLE_CAT_CURSORS,
     CMD_SHOW_ACHIEVEMENTS,
     CMD_SHOW_REPORT,
     CMD_ACCESSORY_FIRST, // one command per progress::Accessory
@@ -121,6 +123,7 @@ struct AppState {
     CatPhysics physics;
     AudioBeat audioBeat;
     focus::Companion focus;
+    catcursors::Pointers pointers;
 
     bool isVisible = true;
     bool petPressed = false;
@@ -446,6 +449,7 @@ void recoverAfterSystemEvent(AppState& app) {
     SetTimer(app.hwnd, TIMER_RENDER, 16, nullptr);
     if (app.isVisible) ShowWindow(app.hwnd, SW_SHOWNOACTIVATE);
     applyWindowScaleAndPosition(app, false, false);
+    app.pointers.refresh(); // Windows may have loaded its own pointers again
     app.pendingTopmostTime = now + 1.5; // some games re-assert topmost shortly after a mode switch
 }
 
@@ -505,6 +509,8 @@ void housekeeping(AppState& app) {
     if (hourlyMealDue(local, app.observedMealHour)) ++app.pendingMeals;
     app.physics.outfit = currentOutfit(app);
     app.physics.lateNight = season::isLateNight(local.wHour);
+
+    app.pointers.update(app.settings);
 
     // Rendering stalled for >2s while visible (e.g. the layered window lost its surface): self-heal.
     if (app.isVisible && app.lastRenderTime > 0.0 && now - app.lastRenderTime > 2.0) {
@@ -709,6 +715,8 @@ HMENU buildMenu(AppState& app) {
     size(1.25f, CMD_SCALE_125, L"1.25");
     size(1.50f, CMD_SCALE_150, L"1.5");
     add(look, Kind::Toggle, CMD_TOGGLE_HOLIDAY_OUTFITS, L"节日装扮", on(settings.holidayOutfits));
+    // Windows only: macOS cannot change the pointer outside the app's own windows.
+    add(look, Kind::Toggle, CMD_TOGGLE_CAT_CURSORS, L"猫猫鼠标指针（跟随皮肤）", on(settings.catCursors));
     submenu(menu, look, L"装扮");
 
     HMENU play = CreatePopupMenu();
@@ -927,6 +935,10 @@ void runCommand(AppState& app, UINT cmd) {
             app.settings.saveToRegistry();
             app.physics.outfit = currentOutfit(app); // dress or undress right away, also while the menu is open
             break;
+        case CMD_TOGGLE_CAT_CURSORS:
+            app.settings.catCursors = !app.settings.catCursors;
+            app.settings.saveToRegistry();
+            break;
         case CMD_SHOW_ACHIEVEMENTS:
         case CMD_SHOW_REPORT:
             syncProgress(app, false);
@@ -1016,6 +1028,7 @@ void runCommand(AppState& app, UINT cmd) {
     if (app.settings.coatTheme != previousCoat || app.settings.eyeTheme != previousEyes) {
         setTrayPortrait(app, NIM_MODIFY);
     }
+    app.pointers.update(app.settings);
 }
 
 void runControl(AppState& app, PetControl button) {
@@ -1530,6 +1543,11 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             if (wParam && app && hwnd == app->hwnd) syncStats(*app, true);
             return 0;
 
+        case WM_SETTINGCHANGE:
+            // The user picked other pointers or another pointer size: put the cat ones back on top.
+            if (app && hwnd == app->hwnd && wParam == SPI_SETCURSORS) app->pointers.refresh();
+            break;
+
         case WM_DESTROY:
             if (hwnd == (app ? app->hwnd : nullptr)) {
                 KillTimer(hwnd, TIMER_RENDER);
@@ -1595,6 +1613,8 @@ bool shutDownRunningInstance(HWND owner, DWORD timeoutMs) {
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     // Enable crisp Per-Monitor V2 DPI awareness on Windows 10/11
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+    if (__argc == 3 && std::wcscmp(__wargv[1], catcursors::GuardFlag) == 0) return catcursors::runGuard(__wargv[2]);
 
     const bool forceTakeover = commandLineHasFlag(L"--takeover");   // admin relaunch
     const bool noElevate = commandLineHasFlag(L"--no-elevate");
@@ -1811,6 +1831,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         housekeeping(app);
     }
 
+    app.pointers.turnOff();
     app.reportWindow.close();
     syncStats(app, true);
     app.deskMonitor->shutdown();

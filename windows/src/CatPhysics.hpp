@@ -53,6 +53,7 @@ struct CatSettings {
     bool footEasterEgg = true;
     bool petInteraction = true;
     bool holidayOutfits = true;
+    bool catCursors = false; // Windows only: cat mouse pointers in the colours of the chosen coat
     progress::Accessory accessory = progress::Accessory::None; // the chosen reward
     bool fullClickThrough = false;
     bool alwaysOnTop = true;
@@ -98,6 +99,7 @@ struct CatSettings {
         footEasterEgg    = readDword(L"FootEasterEgg", footEasterEgg) != 0;
         petInteraction   = readDword(L"PetInteraction", petInteraction) != 0;
         holidayOutfits   = readDword(L"HolidayOutfits", holidayOutfits) != 0;
+        catCursors       = readDword(L"CatCursors", catCursors) != 0;
         accessory        = (progress::Accessory)std::clamp((int)readDword(L"Accessory", (DWORD)accessory), 0, progress::AccessoryCount - 1);
         fullClickThrough = readDword(L"FullClickThrough", fullClickThrough) != 0;
         alwaysOnTop      = readDword(L"AlwaysOnTop", alwaysOnTop) != 0;
@@ -136,6 +138,7 @@ struct CatSettings {
         writeDword(L"FootEasterEgg", footEasterEgg ? 1 : 0);
         writeDword(L"PetInteraction", petInteraction ? 1 : 0);
         writeDword(L"HolidayOutfits", holidayOutfits ? 1 : 0);
+        writeDword(L"CatCursors", catCursors ? 1 : 0);
         writeDword(L"Accessory", (DWORD)accessory);
         writeDword(L"FullClickThrough", fullClickThrough ? 1 : 0);
         writeDword(L"AlwaysOnTop", alwaysOnTop ? 1 : 0);

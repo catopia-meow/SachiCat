@@ -37,6 +37,7 @@
 #define private public
 #include "../../windows/src/CatRenderer.hpp"
 #include "../../windows/src/Focus.hpp"
+#include "../../windows/src/CatCursors.hpp"
 #undef private
 #include "../../windows/src/CatMenu.hpp"
 #include "../../windows/src/ReportWindow.hpp"
@@ -522,6 +523,48 @@ static void reportCardsDraw() {
     saveCanvas(canvas, L"notice.png");
 }
 
+static void catPointersAreComplete() {
+    using namespace cursorart;
+    CHECK(!CatSettings().catCursors, "cat pointers are off until the user turns them on");
+    for (int coat = 0; coat <= (int)CatCoatTheme::DopeyCat; ++coat) {
+        std::vector<std::vector<DWORD>> seen;
+        for (int i = 0; i < ShapeCount; ++i) {
+            const Shape shape = (Shape)i;
+            for (int size : {32, 48, 128}) {
+                const auto pixels = render(shape, (CatCoatTheme)coat, EyeColorTheme::SoftAmber, size);
+                const POINT hot = catcursors::hotspotPixels(shape, size);
+                bool solidNearHotspot = false;
+                const int reach = std::max(1, size / 16); // the cross has a gap right around its centre
+                for (int y = -reach; y <= reach; ++y) for (int x = -reach; x <= reach; ++x) {
+                    const int px = (int)hot.x + x, py = (int)hot.y + y;
+                    if (px >= 0 && py >= 0 && px < size && py < size) solidNearHotspot |= (pixels[(size_t)py * size + px] >> 24) > 200;
+                }
+                CHECK(solidNearHotspot, "every pointer is drawn at the point where it clicks");
+                bool cut = false;
+                for (int k = 0; k < size; ++k)
+                    for (DWORD v : {pixels[k], pixels[(size_t)(size - 1) * size + k], pixels[(size_t)k * size], pixels[(size_t)k * size + size - 1]})
+                        cut |= (v >> 24) > 250;
+                CHECK(!cut || shape == Shape::Hand, "no pointer is cut off at the edge of its picture");
+                if (size == 32) seen.push_back(pixels);
+            }
+            const HCURSOR pointer = catcursors::create(shape, (CatCoatTheme)coat, EyeColorTheme::SoftAmber, 48);
+            CHECK(pointer != nullptr, "Windows accepts every pointer, moving ones included");
+            ICONINFO info{};
+            if (pointer && GetIconInfo(pointer, &info)) {
+                const POINT hot = catcursors::hotspotPixels(shape, 48);
+                CHECK(!info.fIcon && (LONG)info.xHotspot == hot.x && (LONG)info.yHotspot == hot.y, "the click point survives the conversion");
+                DeleteObject(info.hbmMask);
+                if (info.hbmColor) DeleteObject(info.hbmColor);
+            }
+            if (pointer) DestroyCursor(pointer);
+        }
+        for (size_t a = 0; a < seen.size(); ++a) for (size_t b = a + 1; b < seen.size(); ++b)
+            CHECK(seen[a] != seen[b], "all pointers of one cat look different");
+    }
+    CHECK(render(Shape::Wait, CatCoatTheme::OrcaCat, EyeColorTheme::SoftAmber, 32, 0) !=
+          render(Shape::Wait, CatCoatTheme::OrcaCat, EyeColorTheme::SoftAmber, 32, 4), "the busy pointer moves");
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc > 1) previewFolder = argv[1];
     Gdiplus::GdiplusStartupInput input;
@@ -547,6 +590,7 @@ int wmain(int argc, wchar_t** argv) {
     stretchRaisesBothPaws();
     interfaceDressesUpWithTheCat();
     menuPanelsShowEveryLine();
+    catPointersAreComplete();
     // Cached fonts are intentionally never freed, so shutting GDI+ down here is safe.
     Gdiplus::GdiplusShutdown(token);
     if (failures) {
