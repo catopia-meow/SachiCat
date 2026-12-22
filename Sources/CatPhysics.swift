@@ -109,6 +109,9 @@ final class CatSettings {
     var holidayOutfits: Bool {
         didSet { UserDefaults.standard.set(holidayOutfits, forKey: "KuroCat.HolidayOutfits") }
     }
+    var accessory: Accessory { // the chosen reward
+        didSet { UserDefaults.standard.set(accessory.rawValue, forKey: "KuroCat.Accessory") }
+    }
     var fullClickThrough: Bool {
         didSet { UserDefaults.standard.set(fullClickThrough, forKey: "KuroCat.FullClickThrough") }
     }
@@ -151,6 +154,7 @@ final class CatSettings {
         footEasterEgg = d.object(forKey: "KuroCat.FootEasterEgg") as? Bool ?? true
         petInteraction = d.object(forKey: "KuroCat.PetInteraction") as? Bool ?? true
         holidayOutfits = d.object(forKey: "KuroCat.HolidayOutfits") as? Bool ?? true
+        accessory = Accessory(rawValue: d.integer(forKey: "KuroCat.Accessory")) ?? .none
         fullClickThrough = d.object(forKey: "KuroCat.FullClickThrough") as? Bool ?? false
         fullScreenOverlay = d.object(forKey: "KuroCat.FullScreenOverlay") as? Bool ?? true
         let savedScale = d.double(forKey: "KuroCat.Scale")
@@ -453,6 +457,7 @@ final class CatPhysics {
     private(set) var petHeadIntensity: CGFloat = 0  // 0..1 -> happy closed lime lines
     private(set) var petBodyIntensity: CGFloat = 0  // 0..1 -> blissful half-squint
     var outfit = Season.Outfit.none // set from the local date once a second
+    var accessory = Accessory.none // set from the settings once a second
     var lateNight = false           // set from the local time once a second
     var quietCompanion = false      // while true the cat starts no idle motions of its own
     var idleMotions = IdleMotions()
@@ -927,6 +932,7 @@ final class CatPhysics {
     }
 
     func observeClock(_ date: Date) {
+        accessory = CatSettings.shared.accessory
         outfit = CatSettings.shared.holidayOutfits ? Season.outfit(on: date) : .none
         lateNight = Season.isLateNight(hour: Calendar.current.component(.hour, from: date))
         guard let hour = Calendar.current.dateInterval(of: .hour, for: date)?.start,
@@ -1039,10 +1045,10 @@ final class CatPhysics {
                 routineStarted = now
             }
         }
-        if pendingMeals > 0 && !working && now - lastInput >= Self.mealIdleSeconds {
+        if !quietCompanion && pendingMeals > 0 && !working && now - lastInput >= Self.mealIdleSeconds {
             offerTreat()
         }
-        guard automatic, usingDesk else { return }
+        guard automatic, usingDesk, !quietCompanion else { return }
         if working && !overControl { workTime += Double(min(rawDt, 0.10)) }
         let idle = now - max(routineStarted, max(lastInput, lastPetTime))
         let idleBreak = workTime < 25 * 60 && !working && idle >= Self.idleSeconds
@@ -1331,7 +1337,7 @@ final class CatPhysics {
         } else {
             typingSince = nil
         }
-        let impatient = typingSince.map { now - $0 > 60 } == true
+        let impatient = !quietCompanion && typingSince.map { now - $0 > 60 } == true
         let extraTyping = !dopey && desk && !tabletMode && !arcade && CatSettings.shared.footEasterEgg
         let footKey: PhysicalKey? = extraTyping ? recentFootKey.flatMap { now - $0.time < 0.20 ? $0.key : nil } : nil
         let tailKey: (key: PhysicalKey, time: CFTimeInterval)? = extraTyping && !impatient && tailImpatience <= 0.001

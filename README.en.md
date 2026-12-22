@@ -14,7 +14,13 @@ From December 1 to 26 each year (your computer's local time), the cat wears a Sa
 
 While nobody uses the keyboard or mouse, the cat washes itself, stretches, yawns, and stalks the pointer when it is close by; it stops as soon as you are back. From 11 pm to 5 am it gets drowsy, with heavy eyelids and a nodding head. Dopey Cat keeps its own idle gestures, and arcade mode has none of these.
 
+Typing, petting and treats raise the cat's affection (好感度) and unlock 12 achievements and 6 accessories: a bell, a bow tie, an ear bow, a fish clip, a flower crown and a crown. Put them on from 小配饰 (accessories) in the right-click menu; holiday outfits take priority while they are on. 打字日报 (typing report) draws the day or the week as a card you can copy or save as a picture.
+
+On Windows the mouse pointers can become cats too. Turn on **猫猫鼠标指针（跟随皮肤）** (cat pointers) in the right-click menu; it is off by default. Each of the six skins has its own set of 14 pointers, which changes with the skin and eye colour and follows the pointer size chosen in Windows. Your own pointer settings are never modified, so switching it off or quitting SachiCat brings them back. While it is on, Task Manager shows a second SachiCat process whose only job is to restore the pointers if the app crashes or is force-closed. macOS does not let apps change the system pointer, so the Mac version does not have this.
+
 Click the headphones icon to give Orca Cat headphones. It closes its eyes and nods along while audio plays on the default output device, and opens its eyes in silence. Click the headphones again or choose another enabled control to stop. Audio is processed locally in real time.
+
+**专注陪伴** (Focus companion) in the right-click menu is a pomodoro timer. The cat keeps quiet while you work, stretches when time is up, then naps through the break. After the break, any key or mouse input starts the next round. Drink and sitting reminders are off by default and never interrupt a focus round; they wait for the break.
 
 Key labels on the keyboard appear only while a key is pressed and glowing, so the keyboard stays clean the rest of the time.
 
@@ -27,7 +33,10 @@ The cat lowers its frame rate when nobody is using the computer (60fps with inpu
 | Classic Black / Siamese / Shorthair / Orange & White | ✓ | ✓ | ✓ |
 | Orca Cat, Dopey Cat | ✓ | ✓ | — |
 | Icon bar, music, tablet and arcade modes | ✓ | ✓ | — |
+| Focus companion (pomodoro, drink and sitting reminders) | ✓ | ✓ | — |
 | Stream capture (transparent / green screen) | ✓ | ✓ | — |
+| Affection, achievements, accessories, typing reports | ✓ | ✓ | — |
+| Cat mouse pointers | ✓ | — | — |
 
 In Auto mode, Orca Cat picks up a stylus in supported art apps such as Blender, Krita, and Photoshop. It switches back to the keyboard and mouse when a text field has focus. Select **Check for Updates** in the tray menu to open the [SachiCat releases](https://github.com/catopia-meow/SachiCat/releases) in your default browser.
 
@@ -181,7 +190,9 @@ KuroCat/
 
 ## 🔒 Privacy
 
-All keyboard and mouse hardware signals in SachiCat are processed **strictly in local memory in real time** to drive animations and counters—**no keystrokes are ever logged or saved**. SachiCat does not check for updates in the background. The entire codebase is open source and auditable.
+All keyboard and mouse hardware signals in SachiCat are processed **strictly in local memory in real time** to drive animations and counters—**which keys you press is never logged or saved**. SachiCat does not check for updates in the background. The entire codebase is open source and auditable.
+
+Affection, achievements and typing reports **save counts only**: your total keystrokes, pets and treats, plus keystrokes per hour, pets and treats per day and top speed for the last 14 days. The counts stay on your computer (the Windows registry or macOS preferences) and are never uploaded. A report picture is made only when you choose to copy or save it.
 
 ## 📄 License
 

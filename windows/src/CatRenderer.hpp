@@ -12,6 +12,7 @@
 #include "CatPhysics.hpp"
 #include "DopeyCat.hpp"
 #include "Outfits.hpp"
+#include "ProgressArt.hpp"
 #include "UiTheme.hpp"
 #include "../../shared/CoatPatterns.hpp"
 
@@ -325,6 +326,7 @@ private:
             drawTurningPaws(g, seatX, seatY, step, turn, settings.coatTheme, physics);
         }
         Outfits::wearOnHead(g, headCenter, physics);
+        ProgressArt::wearOnCat(g, headCenter, physics);
     }
 
     static Pt headPosition(const CatPhysics& physics) {

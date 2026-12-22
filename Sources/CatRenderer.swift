@@ -261,6 +261,7 @@ enum CatRenderer {
             drawTurningPaws(in: ctx, seatX: seatX, seatY: seatY, physics: physics, coat: coat)
         }
         Outfits.wearOnHead(ctx, head: headCenter, physics)
+        ProgressArt.wearOnCat(ctx, head: headCenter, physics)
     }
 
     static let controlsCanvasHeight: CGFloat = 352

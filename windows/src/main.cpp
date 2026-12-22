@@ -20,6 +20,9 @@
 #include "DeskMode.hpp"
 #include "AudioBeat.hpp"
 #include "Stats.hpp"
+#include "ReportWindow.hpp"
+#include "Focus.hpp"
+#include "CatCursors.hpp"
 #include <SachiVersion.h>
 
 #pragma comment(lib, "user32.lib")
@@ -99,7 +102,12 @@ enum MenuCmd : UINT {
     CMD_COAT_DOPEY_CAT,
     CMD_KB_DOPEY,
     CMD_ARCADE_MODE,
-    CMD_TOGGLE_HOLIDAY_OUTFITS
+    CMD_TOGGLE_HOLIDAY_OUTFITS,
+    CMD_TOGGLE_CAT_CURSORS,
+    CMD_SHOW_ACHIEVEMENTS,
+    CMD_SHOW_REPORT,
+    CMD_ACCESSORY_FIRST, // one command per progress::Accessory
+    CMD_ACCESSORY_LAST = CMD_ACCESSORY_FIRST + progress::AccessoryCount - 1
 };
 
 enum class ClickTarget { None, RestingHead, RestingBody, SulkingCat, Bowl, DopeyCat };
@@ -114,6 +122,8 @@ struct AppState {
     InputEngine input;
     CatPhysics physics;
     AudioBeat audioBeat;
+    focus::Companion focus;
+    catcursors::Pointers pointers;
 
     bool isVisible = true;
     bool petPressed = false;
@@ -153,6 +163,13 @@ struct AppState {
     std::wstring statsDay;
     stats::Snapshot savedStats;
     double nextStatsSave = 0.0;
+
+    // Affection, achievements and typing reports.
+    progress::Tracker progress;
+    ReportWindow reportWindow;
+    int observedPets = 0;
+    double nextProgressSave = 0.0;
+    float noticeAge = 0.0f; // of the notice at the front of progress.notices
 
     // Robustness against games, Win+L, sleep and display changes
     double nextFrameTime = 0.0;
@@ -432,6 +449,7 @@ void recoverAfterSystemEvent(AppState& app) {
     SetTimer(app.hwnd, TIMER_RENDER, 16, nullptr);
     if (app.isVisible) ShowWindow(app.hwnd, SW_SHOWNOACTIVATE);
     applyWindowScaleAndPosition(app, false, false);
+    app.pointers.refresh(); // Windows may have loaded its own pointers again
     app.pendingTopmostTime = now + 1.5; // some games re-assert topmost shortly after a mode switch
 }
 
@@ -442,6 +460,19 @@ bool hourlyMealDue(const SYSTEMTIME& local, int& observedHour) {
     bool crossedHour = observedHour != 0;
     observedHour = hour;
     return crossedHour && local.wMinute == 0;
+}
+
+/// Moves new counts into the affection totals and saves them along with the daily counts.
+void syncProgress(AppState& app, bool force) {
+    app.progress.beginDay(stats::todaySerial());
+    app.progress.addPets(stats::todaySerial(), app.physics.totalPetSessions - app.observedPets);
+    app.observedPets = app.physics.totalPetSessions;
+    app.progress.update();
+    app.physics.accessory = app.settings.accessory;
+    if (app.progress.dirty && (force || nowSeconds() >= app.nextProgressSave)) {
+        stats::saveProgress(app.progress);
+        app.nextProgressSave = nowSeconds() + 5.0;
+    }
 }
 
 season::Outfit currentOutfit(const AppState& app) {
@@ -464,6 +495,7 @@ void syncStats(AppState& app, bool force) {
         app.savedStats = current;
         app.nextStatsSave = nowSeconds() + 5.0;
     }
+    syncProgress(app, force);
 }
 
 void housekeeping(AppState& app) {
@@ -477,6 +509,8 @@ void housekeeping(AppState& app) {
     if (hourlyMealDue(local, app.observedMealHour)) ++app.pendingMeals;
     app.physics.outfit = currentOutfit(app);
     app.physics.lateNight = season::isLateNight(local.wHour);
+
+    app.pointers.update(app.settings);
 
     // Rendering stalled for >2s while visible (e.g. the layered window lost its surface): self-heal.
     if (app.isVisible && app.lastRenderTime > 0.0 && now - app.lastRenderTime > 2.0) {
@@ -584,10 +618,24 @@ bool isDoubleClick(AppState& app, ClickTarget target, POINT point) {
 
 void runCommand(AppState& app, UINT cmd);
 
-std::wstring grouped(long long value) {
-    std::wstring digits = std::to_wstring(value);
-    for (int at = (int)digits.size() - 3; at > 0; at -= 3) digits.insert(at, L",");
-    return digits;
+/// Affection, reports and the unlocked accessories. Same lines as addProgressItems() in Sources/AppDelegate.swift.
+void appendProgressMenu(HMENU menu, const AppState& app) {
+    using catmenu::Kind;
+    using catmenu::add;
+    add(menu, Kind::Row, CMD_SHOW_ACHIEVEMENTS, L"好感与成就\t" + progress::levelTitle(app.progress));
+    add(menu, Kind::Row, CMD_SHOW_REPORT, L"打字日报");
+    HMENU wear = CreatePopupMenu();
+    for (int i = 0; i < progress::AccessoryCount; ++i) {
+        const auto item = static_cast<progress::Accessory>(i);
+        const bool owned = app.progress.owns(item);
+        std::wstring name = progress::accessoryName(item);
+        for (const auto& goal : progress::Achievements)
+            if (!owned && goal.reward == item) name += std::wstring(L"\t") + goal.rule;
+        add(wear, Kind::Choice, CMD_ACCESSORY_FIRST + i, name,
+            (owned ? 0 : MF_GRAYED) | (app.settings.accessory == item ? MF_CHECKED : 0));
+    }
+    const std::wstring title = std::wstring(L"小配饰\t") + progress::accessoryName(app.settings.accessory);
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(wear), title.c_str());
 }
 
 /// What is in the menu. catmenu::Popup draws it; new features can keep using plain AppendMenuW.
@@ -606,7 +654,7 @@ HMENU buildMenu(AppState& app) {
         add(menu, Kind::Note, 0, L"刚才的游戏以管理员权限运行，键盘被 Windows 拦截了");
         add(menu, Kind::Row, CMD_RELAUNCH_ADMIN, L"以管理员身份重新启动");
     }
-    add(menu, Kind::Stats, 0, grouped(app.input.totalKeystrokesToday) + L"\tKPM " + std::to_wstring(app.input.currentKPM()) +
+    add(menu, Kind::Stats, 0, progress::grouped(app.input.totalKeystrokesToday) + L"\tKPM " + std::to_wstring(app.input.currentKPM()) +
                               L" · 摸猫 " + std::to_wstring(app.physics.totalPetSessions) + L" 次");
 
     const UINT busy = app.physics.ignoring() ? MF_GRAYED : 0;
@@ -615,6 +663,7 @@ HMENU buildMenu(AppState& app) {
         (unsigned)(app.physics.resting() ? PetControl::Wake : PetControl::Sleep));
     add(menu, Kind::Tile, CMD_MUSIC, L"听音乐", busy | on(app.physics.listening()) | (app.physics.resting() ? MF_GRAYED : 0),
         (unsigned)PetControl::Music);
+    app.focus.appendTile(menu);
 
     const DeskMode mode = settings.deskMode();
     add(menu, Kind::Segment, CMD_AUTO_DESK, L"自动", on(mode == DeskMode::Auto));
@@ -623,6 +672,9 @@ HMENU buildMenu(AppState& app) {
     add(menu, Kind::Segment, CMD_ARCADE_MODE, L"摇杆", on(mode == DeskMode::Arcade));
     if (settings.tabletMode) add(menu, Kind::Row, CMD_CLEAR_TABLET, L"清空画板");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+
+    app.focus.appendMenu(menu);
+    appendProgressMenu(menu, app);
 
     HMENU look = CreatePopupMenu();
     const auto coat = [&](CatCoatTheme value, UINT cmd, const wchar_t* name) { add(look, Kind::Choice, cmd, name, on(settings.coatTheme == value)); };
@@ -664,6 +716,8 @@ HMENU buildMenu(AppState& app) {
     size(1.50f, CMD_SCALE_150, L"1.5");
     add(look, Kind::Toggle, CMD_TOGGLE_HOLIDAY_OUTFITS, L"节日装扮", on(settings.holidayOutfits));
     submenu(menu, look, L"装扮");
+    // Windows only: macOS cannot change the pointer outside the app's own windows.
+    add(menu, Kind::Toggle, CMD_TOGGLE_CAT_CURSORS, L"猫猫鼠标指针（跟随皮肤）", on(settings.catCursors));
 
     HMENU play = CreatePopupMenu();
     add(play, Kind::Toggle, CMD_TOGGLE_BADGES, L"按键气泡", on(settings.showKeyBadges));
@@ -750,6 +804,7 @@ void startMeal(AppState& app) {
 }
 
 void runCommand(AppState& app, UINT cmd) {
+    if (app.focus.run(cmd, nowSeconds(), app.physics)) return;
     if (app.physics.ignoring() &&
         (cmd == CMD_TOGGLE_SLEEP || cmd == CMD_TREAT || cmd == CMD_MUSIC || cmd == CMD_DEMO_BURST)) return;
 
@@ -796,13 +851,17 @@ void runCommand(AppState& app, UINT cmd) {
             app.observedMouseActivity = app.input.lastMouseMoveTime;
             app.settings.saveToRegistry();
             break;
-        case CMD_TREAT:
+        case CMD_TREAT: {
+            const bool wasEating = app.physics.feeding();
             startMeal(app);
+            // Only treats the user gives count; the hourly meals do not.
+            if (!wasEating && app.physics.feeding()) app.progress.addTreat(stats::todaySerial());
             if (!app.isVisible) {
                 app.isVisible = true;
                 ShowWindow(app.hwnd, SW_SHOWNOACTIVATE);
             }
             break;
+        }
         case CMD_TOGGLE_CONTROLS:
             app.settings.showControls = !app.settings.showControls;
             applyWindowScaleAndPosition(app, false);
@@ -876,6 +935,22 @@ void runCommand(AppState& app, UINT cmd) {
             app.settings.saveToRegistry();
             app.physics.outfit = currentOutfit(app); // dress or undress right away, also while the menu is open
             break;
+        case CMD_TOGGLE_CAT_CURSORS:
+            app.settings.catCursors = !app.settings.catCursors;
+            app.settings.saveToRegistry();
+            app.pointers.update(app.settings);
+            if (app.settings.catCursors && !app.pointers.worked()) {
+                const std::wstring body = L"换上了 " + std::to_wstring(app.pointers.replaced) + L" / 14 个，错误代码 " +
+                                          std::to_wstring(app.pointers.lastError) + L"。";
+                showTrayBalloon(app, L"SachiCat 没能换上猫猫指针", body.c_str());
+            }
+            break;
+        case CMD_SHOW_ACHIEVEMENTS:
+        case CMD_SHOW_REPORT:
+            syncProgress(app, false);
+            app.reportWindow.show(GetModuleHandleW(nullptr), {&app.progress, &app.settings, &app.physics},
+                                  cmd == CMD_SHOW_REPORT ? ReportCard::Page::Day : ReportCard::Page::Achievements);
+            break;
         case CMD_COAT_BLACK:
             app.settings.coatTheme = CatCoatTheme::ClassicBlack;
             app.settings.eyeTheme = EyeColorTheme::NeonChartreuse;
@@ -948,11 +1023,18 @@ void runCommand(AppState& app, UINT cmd) {
             quitApp(app);
             break;
         default:
+            if (cmd >= CMD_ACCESSORY_FIRST && cmd <= CMD_ACCESSORY_LAST) {
+                const auto item = static_cast<progress::Accessory>(cmd - CMD_ACCESSORY_FIRST);
+                if (!app.progress.owns(item)) break;
+                app.settings.accessory = app.physics.accessory = item;
+                app.settings.saveToRegistry();
+            }
             break;
     }
     if (app.settings.coatTheme != previousCoat || app.settings.eyeTheme != previousEyes) {
         setTrayPortrait(app, NIM_MODIFY);
     }
+    app.pointers.update(app.settings);
 }
 
 void runControl(AppState& app, PetControl button) {
@@ -1032,7 +1114,7 @@ void tickAndRender(AppState& app) {
     }
 
     bool overControl = hover != PetControl::None || app.heldControl != PetControl::None;
-    if (mealReady(app.pendingMeals, app.input, now)) startMeal(app);
+    if (!app.physics.quietCompanion && mealReady(app.pendingMeals, app.input, now)) startMeal(app);
     if (!app.settings.arcadeMode && app.physics.breakDue(dt, app.input, now, overControl)) {
         SYSTEMTIME local{};
         GetLocalTime(&local);
@@ -1119,6 +1201,17 @@ void tickAndRender(AppState& app) {
         if (app.settings.showControls && !(app.isDragging && app.settings.coatTheme == CatCoatTheme::DopeyCat)) {
             CatRenderer::drawControls(g, app.physics, app.settings, hover, app.heldControl, now - app.controlHoverSince > 0.46);
         }
+        // An unlock waits until the cat is neither keeping quiet company nor saying something else.
+        if (!app.progress.notices.empty() && !app.focus.timer.focusing() && !app.focus.speaking(now)) {
+            app.noticeAge += dt;
+            ReportCard::notice(g, app.progress.notices.front(), app.noticeAge, ui::themeFor(app.physics.outfit));
+            if (app.noticeAge >= ReportCard::NoticeSeconds) {
+                app.progress.notices.pop_front();
+                app.noticeAge = 0.0f;
+            }
+        } else if (!(app.isDragging && app.settings.coatTheme == CatCoatTheme::DopeyCat)) {
+            app.focus.draw(g, now, ui::themeFor(app.physics.outfit));
+        }
     }
     if (app.settings.greenScreenCapture) {
         // BitBlt capture reads the redirected client area, which UpdateLayeredWindow does not paint.
@@ -1146,6 +1239,13 @@ void tickAndRender(AppState& app) {
     }
 }
 
+void updateFocus(AppState& app, double now) {
+    const focus::Notice notice = app.focus.update(now, app.physics, app.settings.arcadeMode);
+    if (!notice) return;
+    if (notice.chime) MessageBeep(MB_ICONASTERISK);
+    if (!app.isVisible) showTrayBalloon(app, notice.title.c_str(), notice.detail.c_str());
+}
+
 /// Renders at most once per FRAME_INTERVAL; called from both the main loop and WM_TIMER (the latter
 /// keeps the cat alive while a menu / message box runs its own modal loop).
 /// Adaptive frame pacing, like the Linux build: full 60fps only while something is happening.
@@ -1164,6 +1264,7 @@ double frameIntervalFor(const AppState& app, double now) {
 
 void renderIfDue(AppState& app) {
     double now = nowSeconds();
+    updateFocus(app, now); // before the frame check, so the timer also runs while the cat is hidden
     if (now < app.nextFrameTime) return;
     const double interval = frameIntervalFor(app, now);
     app.nextFrameTime = (now - app.nextFrameTime < interval) ? app.nextFrameTime + interval : now + interval;
@@ -1448,6 +1549,11 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             if (wParam && app && hwnd == app->hwnd) syncStats(*app, true);
             return 0;
 
+        case WM_SETTINGCHANGE:
+            // The user picked other pointers or another pointer size: put the cat ones back on top.
+            if (app && hwnd == app->hwnd && wParam == SPI_SETCURSORS) app->pointers.refresh();
+            break;
+
         case WM_DESTROY:
             if (hwnd == (app ? app->hwnd : nullptr)) {
                 KillTimer(hwnd, TIMER_RENDER);
@@ -1514,6 +1620,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     // Enable crisp Per-Monitor V2 DPI awareness on Windows 10/11
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
+    if (__argc == 3 && std::wcscmp(__wargv[1], catcursors::GuardFlag) == 0) return catcursors::runGuard(__wargv[2]);
+
     const bool forceTakeover = commandLineHasFlag(L"--takeover");   // admin relaunch
     const bool noElevate = commandLineHasFlag(L"--no-elevate");
     const wchar_t* kMutexName = L"Local\\KuroCatDesktopPetSingleInstance";
@@ -1555,10 +1663,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     AppState app;
     g_app = &app;
     app.settings.loadFromRegistry();
+    app.focus.load();
     app.savedStats = stats::load();
     app.statsDay = app.savedStats.day;
     app.input.totalKeystrokesToday = app.savedStats.todayKeys;
-    app.physics.totalPetSessions = app.savedStats.petCount;
+    app.physics.totalPetSessions = app.observedPets = app.savedStats.petCount;
+    app.progress = stats::loadProgress(app.savedStats);
+    app.physics.accessory = app.settings.accessory;
     app.deskMonitor = desk::start();
     app.deskMonitor->enabled = app.settings.autoDeskMode;
     app.isElevated = isCurrentProcessElevated();
@@ -1587,6 +1698,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 
     app.input.onKeyDown = [&](PhysicalKey k) {
         app.observedKeyActivity = app.input.lastKeyActivityTime;
+        app.progress.addKey(stats::todaySerial(), stats::currentHour(), app.observedKeyActivity); // the count, not the key
         resumeFromInput(app, app.observedKeyActivity);
         app.physics.triggerKeyDown(k, app.settings);
     };
@@ -1725,6 +1837,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         housekeeping(app);
     }
 
+    app.pointers.turnOff();
+    app.reportWindow.close();
     syncStats(app, true);
     app.deskMonitor->shutdown();
     DopeyArt::release();

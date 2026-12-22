@@ -5,6 +5,7 @@
 #include <gdiplus.h>
 #include "CatPhysics.hpp"
 #include "Outfits.hpp"
+#include "ProgressArt.hpp"
 
 namespace DopeyArt {
 enum Tile { Hood, Ear, Face, Eye, Shirt, Hand, Foot, SideBody, Tie };
@@ -84,6 +85,7 @@ inline void outfit(Gdiplus::Graphics& g, const CatPhysics& p) {
         g.Restore(state);
     }
     Outfits::wear(g, p, -31.0f, 1.15f);
+    ProgressArt::wearOnHood(g, p);
 }
 
 inline void egg(Gdiplus::Graphics& g, float x, float y, float angle) {

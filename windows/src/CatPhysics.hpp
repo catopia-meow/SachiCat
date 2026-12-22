@@ -10,6 +10,7 @@
 #include "KeyMap.hpp"
 #include "InputEngine.hpp"
 #include "Season.hpp"
+#include "Progress.hpp"
 #include "IdleMotion.hpp"
 
 enum class CatCoatTheme : int {
@@ -52,6 +53,8 @@ struct CatSettings {
     bool footEasterEgg = true;
     bool petInteraction = true;
     bool holidayOutfits = true;
+    bool catCursors = false; // Windows only: cat mouse pointers in the colours of the chosen coat
+    progress::Accessory accessory = progress::Accessory::None; // the chosen reward
     bool fullClickThrough = false;
     bool alwaysOnTop = true;
     bool runAsAdmin = false; // relaunch elevated so keys typed into admin-level games are visible (UIPI)
@@ -96,6 +99,8 @@ struct CatSettings {
         footEasterEgg    = readDword(L"FootEasterEgg", footEasterEgg) != 0;
         petInteraction   = readDword(L"PetInteraction", petInteraction) != 0;
         holidayOutfits   = readDword(L"HolidayOutfits", holidayOutfits) != 0;
+        catCursors       = readDword(L"CatCursors", catCursors) != 0;
+        accessory        = (progress::Accessory)std::clamp((int)readDword(L"Accessory", (DWORD)accessory), 0, progress::AccessoryCount - 1);
         fullClickThrough = readDword(L"FullClickThrough", fullClickThrough) != 0;
         alwaysOnTop      = readDword(L"AlwaysOnTop", alwaysOnTop) != 0;
         runAsAdmin       = readDword(L"RunAsAdmin", runAsAdmin) != 0;
@@ -133,6 +138,8 @@ struct CatSettings {
         writeDword(L"FootEasterEgg", footEasterEgg ? 1 : 0);
         writeDword(L"PetInteraction", petInteraction ? 1 : 0);
         writeDword(L"HolidayOutfits", holidayOutfits ? 1 : 0);
+        writeDword(L"CatCursors", catCursors ? 1 : 0);
+        writeDword(L"Accessory", (DWORD)accessory);
         writeDword(L"FullClickThrough", fullClickThrough ? 1 : 0);
         writeDword(L"AlwaysOnTop", alwaysOnTop ? 1 : 0);
         writeDword(L"RunAsAdmin", runAsAdmin ? 1 : 0);
@@ -342,6 +349,7 @@ public:
     float petBodyIntensity = 0.0f;
     int totalPetSessions = 0;
     season::Outfit outfit = season::Outfit::None; // set from the local date once a second
+    progress::Accessory accessory = progress::Accessory::None; // set from the settings once a second
     bool lateNight = false;      // set from the local time once a second
     bool quietCompanion = false; // while true the cat starts no idle motions of its own
     float sleepiness = 0.0f;
@@ -486,7 +494,7 @@ public:
     }
 
     bool breakDue(float elapsed, const InputEngine& engine, double now, bool overControl) {
-        if (!usingDesk()) return false;
+        if (!usingDesk() || quietCompanion) return false;
         const bool working = engine.activelyUsed(now);
         if (working && !overControl) workSeconds_ += elapsed;
         return workSeconds_ >= workLimit_ ||
@@ -807,7 +815,7 @@ public:
         } else {
             typingSince_ = -1.0;
         }
-        const bool impatient = typing && now - typingSince_ > 60.0;
+        const bool impatient = typing && !quietCompanion && now - typingSince_ > 60.0;
         tailImpatience_ = dopey ? 0.0f : tailImpatience_ + ((impatient ? 1.0f : 0.0f) - tailImpatience_) * std::min(1.0f, dt * 6.0f);
         tailSlapTime_ = impatient || tailImpatience_ > 0.01f ? tailSlapTime_ + dt : 0.0f;
         const bool musicActive = listening() && !feeding() && !sulking;

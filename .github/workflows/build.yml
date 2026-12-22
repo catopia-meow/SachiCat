@@ -55,6 +55,12 @@ jobs:
       - name: Check covered eye pixels
         run: bash scripts/check-eye-closure.sh
 
+      - name: Check affection, achievements and typing reports
+        run: bash scripts/check-progress.sh
+
+      - name: Check focus timer rules
+        run: bash scripts/check-focus.sh
+
       - name: Build Universal SachiCat.app (Apple Silicon + Intel)
         run: |
           chmod +x build.sh

@@ -42,6 +42,8 @@ final class CatCanvasView: NSView {
     var onAction: ((PetAction) -> Void)?
     var onWake: (() -> Void)?
     var onBowlTaken: (() -> Void)?
+    var notice: (item: ProgressTracker.Notice, age: CGFloat)? // an unlock shown above the cat
+    var drawOverlay: ((CGContext) -> Void)?
 
     private var lastHoverCanvasPt: CGPoint?
     private var hover: PetAction? {
@@ -83,6 +85,11 @@ final class CatCanvasView: NSView {
         if settings.showControls && !(settings.coatTheme == .dopeyCat && isDragging) {
             CatRenderer.drawControls(in: ctx, physics: physics, mode: settings.deskMode, hover: hover, held: held,
                                      showTip: held == nil && CACurrentMediaTime() - hoverSince > 0.46)
+        }
+        if let notice {
+            ReportCard.notice(ctx, notice.item, age: notice.age, theme: UiTheme.forOutfit(physics.outfit))
+        } else if !(settings.coatTheme == .dopeyCat && isDragging) {
+            drawOverlay?(ctx)
         }
 
         ctx.restoreGState()
