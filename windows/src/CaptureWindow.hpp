@@ -93,13 +93,15 @@ private:
         RegisterClassExW(&wc); // fails harmlessly when it is registered already
         // A hidden owner keeps the window off the taskbar. A tool window would too, but WGC refuses those.
         owner_ = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
-        // The green one is a plain painted window, so that BitBlt capture sees it as well.
-        hwnd_ = CreateWindowExW(green ? 0 : WS_EX_LAYERED, ClassName, L"SachiCat", WS_POPUP,
+        hwnd_ = CreateWindowExW(WS_EX_LAYERED, ClassName, L"SachiCat", WS_POPUP,
                                 Left, Top, width, height, owner_, nullptr, instance, this);
         if (!hwnd_) {
             close();
             return false;
         }
+        // The green one is painted instead of using UpdateLayeredWindow, so that BitBlt capture sees it too.
+        // It still has to be layered: Windows drops what other windows paint off the screen.
+        if (green) SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
         SetWindowPos(hwnd_, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         green_ = green;
         width_ = width;
@@ -113,6 +115,7 @@ private:
             height_ = height;
             SetWindowPos(hwnd_, nullptr, Left, Top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
         }
+        setVisible(true);
         pixels_.resize((size_t)width * height);
         for (size_t i = 0; i < pixels_.size(); ++i) {
             const DWORD pixel = source[i]; // premultiplied, so green only fills what the cat leaves open
