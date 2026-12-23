@@ -23,11 +23,11 @@ def stop(p):
 o = subprocess.Popen([str(root / 'bin/64bit/obs64.exe'), '--portable', '--multi', '--disable-updater', '--disable-shutdown-check', '--verbose'], cwd=root / 'bin/64bit')
 for i in range(40):
     time.sleep(2)
-    try: c = obs.ReqClient(host='localhost', port=4455, password='', timeout=15); break
+    try: c = obs.ReqClient(host='localhost', port=4455, password='', timeout=15); v = c.get_version().obs_version; break
     except Exception as e: err = e
 else:
     ImageGrab.grab().save(here / 'desktop.png'); sys.exit(f'no OBS: {err}')
-print('OBS', c.get_version().obs_version)
+print('OBS', v); ImageGrab.grab().save(here / 'desktop0.png')
 scene = c.get_current_program_scene().current_program_scene_name
 def report(tag, src):
     s = c.get_source_active(src)
