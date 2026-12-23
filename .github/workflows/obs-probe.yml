@@ -45,4 +45,4 @@ jobs:
           name: shots
           path: |
             probe/*.png
-            probe/obs/config/obs-studio/logs
+            probe/obs/config/obs-studio/logs/*

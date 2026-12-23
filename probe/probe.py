@@ -27,7 +27,9 @@ for i in range(40):
     except Exception as e: err = e
 else:
     ImageGrab.grab().save(here / 'desktop.png'); sys.exit(f'no OBS: {err}')
-print('OBS', v); ImageGrab.grab().save(here / 'desktop0.png')
+print('OBS', v)
+np = subprocess.Popen([r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', '--no-first-run', '--new-window', 'about:blank']); time.sleep(8)
+ImageGrab.grab().save(here / 'desktop0.png')
 scene = c.get_current_program_scene().current_program_scene_name
 def report(tag, src):
     s = c.get_source_active(src)
@@ -44,19 +46,24 @@ def make(src, exe, method=0):
     items = c.get_input_properties_list_property_items(src, 'window').property_items
     mine = [i for i in items if 'SachiCat' in i['itemName'] or 'KuroCat' in i['itemValue']]
     print('  listed:', mine)
+    if exe == 'edge': mine = [i for i in items if 'msedge' in i['itemValue']]
     if mine: c.set_input_settings(src, dict(window=mine[0]['itemValue'], method=method), True)
     time.sleep(5)
+make('edge_auto', 'edge'); report('edge_auto', 'edge_auto')
 green(0); p = start('SachiCat-old.exe'); print('old classes', cls())
 make('old_auto', 'old'); report('old_auto', 'old_auto')
 make('old_wgc', 'old', 2); report('old_wgc', 'old_wgc')
 print('--- upgrade over the running old version')
 q = start('SachiCat-new.exe'); print('old exited', p.poll() is not None, 'new running', q.poll() is None, cls())
 report('old_auto_source_after_upgrade', 'old_auto'); report('old_wgc_source_after_upgrade', 'old_wgc')
-make('new_auto', 'new'); report('new_auto', 'new_auto')
+make('new_auto', 'new'); make('new_wgc', 'new', 2); report('new_wgc', 'new_wgc'); report('new_auto', 'new_auto')
 ImageGrab.grab().save(here / 'desktop.png')
 print('--- new restarted'); stop(q); q = start('SachiCat-new.exe'); time.sleep(4); report('new_auto_after_restart', 'new_auto')
 print('--- takeover new by new'); r = subprocess.Popen([str(here / 'SachiCat-new.exe'), '--no-elevate', '--takeover']); time.sleep(8)
 print('first exited', q.poll() is not None, 'second running', r.poll() is None, cls()); stop(r)
 green(1); q = start('SachiCat-new.exe'); time.sleep(4); report('new_green_auto', 'new_auto'); stop(q)
 p = start('SachiCat-old.exe'); time.sleep(4); report('old_green_auto', 'old_auto'); stop(p); green(0)
-o.terminate()
+o.terminate(); time.sleep(3)
+for f in sorted((cfg / 'logs').glob('*.txt')):
+    for l in f.read_text(encoding='utf-8', errors='replace').splitlines():
+        if any(w in l for w in ('window-capture', 'method', 'class:', 'WinRT', 'winrt', 'WGC', 'Windows Version', 'Adapter', 'D3D11', 'Capture', 'executable')): print('LOG', l)
