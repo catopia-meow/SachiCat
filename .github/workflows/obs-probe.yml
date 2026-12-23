@@ -34,6 +34,13 @@ jobs:
           gh release download -R obsproject/obs-studio -p "OBS-Studio-*-Windows-x64.zip" -O obs.zip
           Expand-Archive obs.zip obs
           pip install obsws-python pillow
+      - name: WGC without OBS
+        shell: cmd
+        timeout-minutes: 4
+        run: |
+          cd probe
+          cl /nologo /std:c++17 /EHsc /utf-8 /W3 /DUNICODE wgc.cpp || exit /b 1
+          powershell -ExecutionPolicy Bypass -File wgc.ps1
       - name: Capture
         shell: pwsh
         run: |

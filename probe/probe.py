@@ -66,4 +66,4 @@ p = start('SachiCat-old.exe'); time.sleep(4); report('old_green_auto', 'old_auto
 o.terminate(); time.sleep(3)
 for f in sorted((cfg / 'logs').glob('*.txt')):
     for l in f.read_text(encoding='utf-8', errors='replace').splitlines():
-        if any(w in l for w in ('window-capture', 'method', 'class:', 'WinRT', 'winrt', 'WGC', 'Windows Version', 'Adapter', 'D3D11', 'Capture', 'executable')): print('LOG', l)
+        if l.split(': ',1)[-1][:3] not in ('---','[ob') and any(w in l for w in ('CreateFor', 'StartCap', '0x8', 'window-capture', 'method', 'class:', 'WinRT', 'winrt', 'WGC', 'Windows Version', 'Adapter', 'D3D11', 'Capture', 'executable')): print('LOG', l)
