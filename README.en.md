@@ -132,9 +132,10 @@ open SachiCat.app
 
 **Live capture**
 
-- Right-click the cat and select **窗口和直播 → 透明窗口（WGC）** (Window and streaming → Transparent window). In OBS, select `SachiCat` in a **Window Capture** source and leave the capture method on **Automatic**. If the picture is black, set the method to **Modern (WGC)** or **Windows 10 (1903 and up)**, depending on the OBS version.
-- After upgrading from 2.10 or earlier, select the `SachiCat` window again in any existing OBS Window Capture source.
-- If the capture app does not preserve transparency, select **窗口和直播 → 绿幕窗口（色度键）** (Live capture → Green screen). Capture the `SachiCat` window and apply a green chroma key filter (`#00FF00`). This mode works with the **Automatic** capture method in OBS.
+- Right-click the cat and select **窗口和直播 → 透明背景** (Window and streaming → Transparent background). In OBS, select `SachiCat` in a **Window Capture** source and leave the capture method on **Automatic**. OBS captures a synchronized copy of the cat that is off the screen, so no yellow border appears around the cat on your desktop.
+- The setting is remembered; select **关闭** (Off) when you are not streaming. While it is on, Alt+Tab shows an extra `SachiCat`, and closing that one turns live capture off.
+- If the capture app does not preserve transparency, select **窗口和直播 → 绿幕背景（色度键）** (Green screen) and apply a green chroma key filter (`#00FF00`). The cat on your desktop does not turn green.
+- After upgrading from 2.10 or earlier, select `SachiCat` again in any existing OBS Window Capture source.
 
 **Build from source (MSVC / MinGW):**
 ```bat

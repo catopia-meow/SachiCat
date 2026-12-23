@@ -6,7 +6,6 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <wtsapi32.h>
-#include <dwmapi.h>
 #include <string>
 #include <vector>
 #include <thread>
@@ -24,6 +23,7 @@
 #include "ReportWindow.hpp"
 #include "Focus.hpp"
 #include "CatCursors.hpp"
+#include "CaptureWindow.hpp"
 #include <SachiVersion.h>
 
 #pragma comment(lib, "user32.lib")
@@ -38,15 +38,10 @@ namespace {
 
 // The app was called KuroCat before it became SachiCat. These names stay as they are on purpose:
 // renaming them would reset every existing user's settings and launch-at-login entry, and would
-// stop a new version from finding and replacing an older running copy. The overlay class is the one
-// exception: it changed after 2.10, and the old name is still looked up.
+// stop a new version from finding and replacing an older running copy.
 constexpr const wchar_t* VERSION_PROP = L"KuroCatVersion";
 constexpr const wchar_t* TRAY_OWNER_CLASS = L"KuroCatTrayOwnerClass";
-// "Chrome" is in the new name for OBS: its Window Capture on "Automatic" picks a method by class name, and
-// only names containing "Chrome" or "Mozilla" get WGC. Any other name gets BitBlt, which shows a
-// transparent layered window as a black box.
-constexpr const wchar_t* OVERLAY_CLASS = L"KuroCatChromeOverlayWindowClass";
-constexpr const wchar_t* OLD_OVERLAY_CLASS = L"KuroCatOverlayWindowClass"; // up to 2.10
+constexpr const wchar_t* OVERLAY_CLASS = L"KuroCatOverlayWindowClass";
 constexpr double FRAME_INTERVAL = 1.0 / 60.0;          // while typing, moving the mouse or interacting
 constexpr double IDLE_FRAME_INTERVAL = 1.0 / 30.0;     // awake but nobody is using the computer
 constexpr double SLEEPING_FRAME_INTERVAL = 1.0 / 15.0; // asleep: only slow breathing and floating z's
@@ -104,6 +99,7 @@ enum MenuCmd : UINT {
     CMD_TOGGLE_CONTROLS,
     CMD_MUSIC,
     CMD_TOGGLE_DOUBLE_CLICK_WAKE,
+    CMD_CAPTURE_OFF,
     CMD_CAPTURE_TRANSPARENT,
     CMD_CAPTURE_GREEN,
     CMD_COAT_DOPEY_CAT,
@@ -131,6 +127,7 @@ struct AppState {
     AudioBeat audioBeat;
     focus::Companion focus;
     catcursors::Pointers pointers;
+    CaptureWindow capture;
 
     bool isVisible = true;
     bool petPressed = false;
@@ -559,52 +556,24 @@ void quitApp(AppState& app) {
     else PostQuitMessage(0);
 }
 
-/// Clicks must not take the keyboard focus away from the program in use, which WS_EX_NOACTIVATE ensures.
-/// Windows Graphics Capture (WGC in OBS) refuses to start on a window that has it, but does not mind it
-/// once running, so the cat has it only while the pointer is on it. See also passFocusOn.
 void setClickThrough(HWND hwnd, bool transparent) {
     LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
     bool isTrans = (ex & WS_EX_TRANSPARENT) != 0;
     if (isTrans != transparent) {
-        if (transparent) ex = (ex | WS_EX_TRANSPARENT) & ~WS_EX_NOACTIVATE;
-        else ex = (ex | WS_EX_NOACTIVATE) & ~WS_EX_TRANSPARENT;
+        if (transparent) ex |= WS_EX_TRANSPARENT;
+        else ex &= ~WS_EX_TRANSPARENT;
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
     }
 }
 
-/// When a program closes, Windows may give the focus to the cat because it is the topmost window left.
-/// Gives it to the next window a user could have been working in. Checked on every tick, because during
-/// WM_ACTIVATE the change is not finished and there may be no foreground window yet.
-void passFocusOn(HWND hwnd) {
-    if (GetForegroundWindow() != hwnd) return;
-    for (HWND next = GetWindow(hwnd, GW_HWNDNEXT); next; next = GetWindow(next, GW_HWNDNEXT)) {
-        if (!IsWindowVisible(next) || !IsWindowEnabled(next) || IsIconic(next)) continue;
-        if (GetWindowLongPtrW(next, GWL_EXSTYLE) & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)) continue;
-        DWORD cloaked = 0; // suspended store apps and windows on other virtual desktops
-        DwmGetWindowAttribute(next, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
-        if (cloaked) continue;
-        SetForegroundWindow(next);
-        return;
-    }
-    SetForegroundWindow(GetShellWindow());
-}
-
-void setGreenScreenCapture(AppState& app, bool enabled) {
-    if (enabled == app.settings.greenScreenCapture) return;
-    if (enabled) {
-        if (!SetLayeredWindowAttributes(app.hwnd, 0, 255, LWA_ALPHA)) {
-            showTrayBalloon(app, L"SachiCat 直播采集", L"无法启用绿幕窗口。");
-            return;
-        }
-    } else {
-        // UpdateLayeredWindow can resume only after the system resets the layered style.
-        const LONG_PTR ex = GetWindowLongPtrW(app.hwnd, GWL_EXSTYLE);
-        SetWindowLongPtrW(app.hwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
-        SetWindowLongPtrW(app.hwnd, GWL_EXSTYLE, ex);
-    }
-    app.settings.greenScreenCapture = enabled;
+void setLiveCapture(AppState& app, bool enabled, bool green) {
+    const bool starting = enabled && !app.settings.liveCapture;
+    app.settings.liveCapture = enabled;
+    app.settings.greenScreenCapture = green;
     app.settings.saveToRegistry();
+    if (!enabled) app.capture.close();
     app.nextFrameTime = 0.0;
+    if (starting) showTrayBalloon(app, L"SachiCat 直播采集", L"在 OBS 的「窗口采集」里选择 SachiCat，采集方式保持「自动」。");
 }
 
 Pt canvasPoint(POINT local, const RECT& bounds, const CatSettings& settings) {
@@ -765,8 +734,10 @@ HMENU buildMenu(AppState& app) {
     add(window, Kind::Caption, 0, L"按 Ctrl+Alt+Shift+P 切换，按住 Alt 可右键");
     AppendMenuW(window, MF_SEPARATOR, 0, nullptr);
     add(window, Kind::Caption, 0, L"直播采集");
-    add(window, Kind::Choice, CMD_CAPTURE_TRANSPARENT, L"透明窗口（WGC）", on(!settings.greenScreenCapture));
-    add(window, Kind::Choice, CMD_CAPTURE_GREEN, L"绿幕窗口（色度键）", on(settings.greenScreenCapture));
+    add(window, Kind::Caption, 0, L"直播采集，OBS 里选 SachiCat");
+    add(window, Kind::Choice, CMD_CAPTURE_OFF, L"关闭", on(!settings.liveCapture));
+    add(window, Kind::Choice, CMD_CAPTURE_TRANSPARENT, L"透明背景", on(settings.liveCapture && !settings.greenScreenCapture));
+    add(window, Kind::Choice, CMD_CAPTURE_GREEN, L"绿幕背景（色度键）", on(settings.liveCapture && settings.greenScreenCapture));
     AppendMenuW(window, MF_SEPARATOR, 0, nullptr);
     add(window, Kind::Row, CMD_RESET_POS, L"重置位置到右下角");
     submenu(menu, window, L"窗口和直播");
@@ -894,9 +865,10 @@ void runCommand(AppState& app, UINT cmd) {
             applyWindowScaleAndPosition(app, false);
             app.settings.saveToRegistry();
             break;
+        case CMD_CAPTURE_OFF:
         case CMD_CAPTURE_TRANSPARENT:
         case CMD_CAPTURE_GREEN:
-            setGreenScreenCapture(app, cmd == CMD_CAPTURE_GREEN);
+            setLiveCapture(app, cmd != CMD_CAPTURE_OFF, cmd == CMD_CAPTURE_GREEN);
             break;
         case CMD_TOGGLE_VISIBLE:
             app.isVisible = !app.isVisible;
@@ -1222,7 +1194,7 @@ void tickAndRender(AppState& app) {
     {
         Gdiplus::Bitmap bmp(w, h, w * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(app.dibBits));
         Gdiplus::Graphics g(&bmp);
-        g.Clear(app.settings.greenScreenCapture ? Gdiplus::Color(255, 0, 255, 0) : Gdiplus::Color(0, 0, 0, 0));
+        g.Clear(Gdiplus::Color(0, 0, 0, 0));
         g.ScaleTransform((float)w / CatPhysics::CanvasWidth, (float)h / CatRenderer::canvasHeight(app.settings));
         CatRenderer::draw(g, app.physics, app.settings, app.isDragging);
         if (app.settings.showControls && !(app.isDragging && app.settings.coatTheme == CatCoatTheme::DopeyCat)) {
@@ -1240,11 +1212,7 @@ void tickAndRender(AppState& app) {
             app.focus.draw(g, now, ui::themeFor(app.physics.outfit));
         }
     }
-    if (app.settings.greenScreenCapture) {
-        // BitBlt capture reads the redirected client area, which UpdateLayeredWindow does not paint.
-        RedrawWindow(app.hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_NOERASE);
-        return;
-    }
+    if (app.settings.liveCapture) app.capture.present(app.memDC, app.dibBits, w, h, app.settings.greenScreenCapture);
 
     POINT ptDst = { wr.left, wr.top };
     SIZE szWnd = { w, h };
@@ -1291,7 +1259,9 @@ double frameIntervalFor(const AppState& app, double now) {
 
 void renderIfDue(AppState& app) {
     double now = nowSeconds();
-    passFocusOn(app.hwnd);
+    app.capture.passFocusOn();
+    if (app.capture.takeCloseRequest()) setLiveCapture(app, false, app.settings.greenScreenCapture);
+    if (!app.isVisible) app.capture.setVisible(false);
     updateFocus(app, now); // before the frame check, so the timer also runs while the cat is hidden
     if (now < app.nextFrameTime) return;
     const double interval = frameIntervalFor(app, now);
@@ -1302,17 +1272,6 @@ void renderIfDue(AppState& app) {
 LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     AppState* app = g_app;
     switch (msg) {
-        case WM_PAINT:
-        case WM_PRINTCLIENT:
-            if (app && hwnd == app->hwnd && app->settings.greenScreenCapture) {
-                PAINTSTRUCT paint{};
-                HDC dc = msg == WM_PAINT ? BeginPaint(hwnd, &paint) : reinterpret_cast<HDC>(wParam);
-                if (app->memDC) BitBlt(dc, 0, 0, app->bufW, app->bufH, app->memDC, 0, 0, SRCCOPY);
-                if (msg == WM_PAINT) EndPaint(hwnd, &paint);
-                return 0;
-            }
-            break;
-
         case WM_INPUT:
             if (app) app->input.handleRawInput(lParam);
             return DefWindowProcW(hwnd, msg, wParam, lParam);
@@ -1602,6 +1561,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                         DestroyWindow(app->menuOwnerHwnd);
                         app->menuOwnerHwnd = nullptr;
                     }
+                    app->capture.close();
                     app->destroyBuffer();
                 }
                 PostQuitMessage(0);
@@ -1621,11 +1581,6 @@ void CALLBACK onForegroundChanged(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD,
     if (g_app) g_app->pendingTopmostTime = nowSeconds() + 0.4;
 }
 
-HWND findRunningOverlay() {
-    const HWND overlay = FindWindowW(OVERLAY_CLASS, nullptr);
-    return overlay ? overlay : FindWindowW(OLD_OVERLAY_CLASS, nullptr);
-}
-
 /// Asks the already-running KuroCat to exit and waits for it. Builds <= 1.3.2 do not know
 /// WM_REQUEST_QUIT, but they shut down cleanly when their overlay window receives WM_CLOSE.
 bool shutDownRunningInstance(HWND owner, DWORD timeoutMs) {
@@ -1633,14 +1588,14 @@ bool shutDownRunningInstance(HWND owner, DWORD timeoutMs) {
     if (owner) GetWindowThreadProcessId(owner, &pid);
     HANDLE hProc = pid ? OpenProcess(SYNCHRONIZE, FALSE, pid) : nullptr;
     if (owner) PostMessageW(owner, WM_REQUEST_QUIT, 0, 0);
-    if (HWND overlay = findRunningOverlay()) PostMessageW(overlay, WM_CLOSE, 0, 0);
+    if (HWND overlay = FindWindowW(OVERLAY_CLASS, nullptr)) PostMessageW(overlay, WM_CLOSE, 0, 0);
     bool gone = false;
     if (hProc) {
         gone = (WaitForSingleObject(hProc, timeoutMs) == WAIT_OBJECT_0);
         CloseHandle(hProc);
     } else {
         for (DWORD waited = 0; waited <= timeoutMs; waited += 100) {
-            if (!FindWindowW(TRAY_OWNER_CLASS, nullptr) && !findRunningOverlay()) { gone = true; break; }
+            if (!FindWindowW(TRAY_OWNER_CLASS, nullptr) && !FindWindowW(OVERLAY_CLASS, nullptr)) { gone = true; break; }
             Sleep(100);
         }
     }
@@ -1797,10 +1752,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         computeDefaultOrigin(initW, initH, initX, initY);
     }
 
-    // WGC also refuses tool windows and windows owned by one, so a plain hidden owner keeps the cat off the
-    // taskbar. It starts click-through; see setClickThrough.
-    const HWND overlayOwner = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, hInst, nullptr);
-    DWORD exStyle = WS_EX_LAYERED | WS_EX_TRANSPARENT
+    // OBS lists every window but tool windows. This one cannot be captured, so only CaptureWindow is listed.
+    DWORD exStyle = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW
                   | (app.settings.alwaysOnTop ? WS_EX_TOPMOST : 0);
 
     app.hwnd = CreateWindowExW(
@@ -1809,7 +1762,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         L"SachiCat",
         WS_POPUP,
         initX, initY, initW, initH,
-        overlayOwner, nullptr, hInst, nullptr
+        nullptr, nullptr, hInst, nullptr
     );
     if (!app.hwnd) {
         if (app.menuOwnerHwnd) DestroyWindow(app.menuOwnerHwnd);
@@ -1819,9 +1772,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         return 1;
     }
 
-    if (app.settings.greenScreenCapture && !SetLayeredWindowAttributes(app.hwnd, 0, 255, LWA_ALPHA)) {
-        app.settings.greenScreenCapture = false;
-    }
     applyWindowScaleAndPosition(app, false);
     app.input.registerRawInput(app.hwnd);
     setTrayPortrait(app, NIM_ADD);

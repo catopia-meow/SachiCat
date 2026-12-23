@@ -48,6 +48,7 @@ struct CatSettings {
     bool showMouseBadges = false;
     bool showControls = false;
     bool greenScreenCapture = false;
+    bool liveCapture = false; // the extra window for streaming software, see CaptureWindow.hpp
     bool doubleClickWake = true;
     bool showKeyLegends = true;
     bool footEasterEgg = true;
@@ -94,6 +95,8 @@ struct CatSettings {
         showMouseBadges  = readDword(L"ShowMouseBadges", showMouseBadges) != 0;
         showControls     = readDword(L"ControlsVisible", showControls) != 0;
         greenScreenCapture = readDword(L"GreenScreenCapture", greenScreenCapture) != 0;
+        // Up to 2.10 the green screen had no switch of its own: whoever uses it is streaming.
+        liveCapture      = readDword(L"LiveCapture", greenScreenCapture) != 0;
         doubleClickWake  = readDword(L"DoubleClickWake", doubleClickWake) != 0;
         showKeyLegends   = readDword(L"ShowKeyLegends", showKeyLegends) != 0;
         footEasterEgg    = readDword(L"FootEasterEgg", footEasterEgg) != 0;
@@ -133,6 +136,7 @@ struct CatSettings {
         writeDword(L"ShowMouseBadges", showMouseBadges ? 1 : 0);
         writeDword(L"ControlsVisible", showControls);
         writeDword(L"GreenScreenCapture", greenScreenCapture);
+        writeDword(L"LiveCapture", liveCapture);
         writeDword(L"DoubleClickWake", doubleClickWake);
         writeDword(L"ShowKeyLegends", showKeyLegends ? 1 : 0);
         writeDword(L"FootEasterEgg", footEasterEgg ? 1 : 0);
