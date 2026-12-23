@@ -3,7 +3,7 @@
 - 选「绿幕背景」时，只有直播画面里是绿底，桌面上的小猫不会变绿。
 - 不直播时选「关闭」。打开时 Alt+Tab 里会多一个 `SachiCat`。
 - 以前在 OBS 里添加过小猫的，升级后请打开上面的开关，再在来源里重新选一次 `SachiCat`。
-- macOS 和 Linux 版功能与 2.10 相同。
-- Windows 下载 `SachiCat-Windows-x64.exe`。macOS 下载 `SachiCat-macOS-universal.zip`，解压后将 `SachiCat.app` 放入「应用程序」。
-- **macOS 版未在 Mac 上实机测试。** 通用包包含 Apple Silicon 和 Intel 两种架构。
+- Linux 版功能与 2.10 相同。
+- Windows 下载 `SachiCat-Windows-x64.exe`。
+- GitHub Actions 多次排队超时，未能分配到 Mac 构建机，因此暂停 macOS 自动构建。v2.11 之后的版本未经 macOS 构建测试。旧版通用包见 [v2.11](https://github.com/catopia-meow/SachiCat/releases/tag/v2.11)。
 - Linux 提供 x86_64 和 ARM64 的压缩包及 Debian 安装包。
