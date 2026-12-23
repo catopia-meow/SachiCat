@@ -4,10 +4,15 @@
   <b>简体中文</b> | <a href="README.en.md">English</a>
 </p>
 
-## 新功能一览
+## 功能一览
 
 <p align="center">
   <img src="assets/new_features.png" alt="SachiCat 新功能一览：专注陪伴、好感与成就、打字日报、节日装扮、待机小动作、新菜单、猫猫鼠标指针（仅 Windows）" width="720">
+</p>
+
+<p align="center">
+  <a href="assets/existing_features.png"><img src="assets/existing_features.png" alt="SachiCat 已有功能一览：听音乐、摸头和抢饭的反应、手速彩蛋、数位板和街机模式、捕猎模式、直播采集、六款皮肤" width="49%"></a>
+  <a href="assets/dopey_cat.png"><img src="assets/dopey_cat.png" alt="呆猫专属：翻滚、五种招式、够光标、吃团子、扔大桶、躺平睡觉。本图为《怪物猎人》同人创作，非官方作品" width="49%"></a>
 </p>
 
 ## 虎鲸猫皮肤（Windows / macOS）

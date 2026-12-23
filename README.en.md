@@ -4,10 +4,15 @@
   <a href="README.md">简体中文</a> | <b>English</b>
 </p>
 
-## What's new
+## Features at a glance
 
 <p align="center">
   <img src="assets/new_features.png" alt="SachiCat new features (poster in Chinese): focus companion, affection and achievements, typing reports, holiday outfits, idle motions, new menu, cat mouse pointers (Windows only)" width="720">
+</p>
+
+<p align="center">
+  <a href="assets/existing_features.png"><img src="assets/existing_features.png" alt="SachiCat existing features (poster in Chinese): music, reactions to petting and food theft, fast typing extras, tablet and arcade modes, hunting mode, live capture, six skins" width="49%"></a>
+  <a href="assets/dopey_cat.png"><img src="assets/dopey_cat.png" alt="Dopey Cat only (poster in Chinese): rolling, five moves, reaching for the pointer, eating dango, throwing a barrel, sleeping on its side. Unofficial Monster Hunter fan art" width="49%"></a>
 </p>
 
 ## Orca Cat (虎鲸猫) skin for Windows and macOS
