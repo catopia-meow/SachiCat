@@ -14,7 +14,7 @@ def alttab():
     for i in range(6):
         r = alttab1()
         if any('App' in n for _, l in r for n in l): return i, r
-    return 'nothing listed', r
+    return 'empty', r
 def alttab1():
     u.keybd_event(0x12, 0, 0, 0); time.sleep(.1); u.keybd_event(9, 0, 0, 0); time.sleep(.05); u.keybd_event(9, 0, 2, 0); time.sleep(2)
     out = []
@@ -28,7 +28,7 @@ def taskbar():
     return [n for w in (t, p) if w.Exists(1) for n in names(w)]
 def front(title):
     p = subprocess.Popen([sys.executable, str(here / 'front.py'), title]); time.sleep(2.2); h = u.FindWindowW(None, title); u.SwitchToThisWindow(h, True); time.sleep(.5); return p, h
-for v in ('cat-new', 'cat-old', 'cat-new'):
+for v in ('cat-old', 'cat-new'):
     print('===', v, flush=True)
     x, hx = front('App A')
     c = subprocess.Popen([str(here / f'SachiCat-{v[4:]}.exe'), '--no-elevate']); time.sleep(5)
