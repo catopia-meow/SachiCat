@@ -6,6 +6,7 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <wtsapi32.h>
+#include <dwmapi.h>
 #include <string>
 #include <vector>
 #include <thread>
@@ -31,6 +32,7 @@
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "wtsapi32.lib")
+#pragma comment(lib, "dwmapi.lib")
 
 namespace {
 
@@ -57,6 +59,7 @@ constexpr wchar_t ORCA_RELEASE_PAGE[] = L"https://github.com/catopia-meow/SachiC
 constexpr UINT WM_TRAYICON = WM_APP + 1;
 constexpr UINT WM_WAKE_EXISTING = WM_APP + 2;
 constexpr UINT WM_REQUEST_QUIT = WM_APP + 5; // posted by a newer / elevated instance that is taking over
+constexpr UINT WM_PASS_FOCUS_ON = WM_APP + 6;
 constexpr UINT_PTR TIMER_RENDER = 1;
 constexpr int HOTKEY_CLICKTHROUGH_ID = 101;
 UINT g_msgTaskbarCreated = 0;
@@ -557,22 +560,33 @@ void quitApp(AppState& app) {
     else PostQuitMessage(0);
 }
 
-/// Also keeps the cat from ever taking the keyboard focus. WS_EX_NOACTIVATE would do that alone, but
-/// Windows Graphics Capture (WGC in OBS) refuses to start on a window that has it. So the cat has it only
-/// while the pointer is on it, which a running capture does not mind, and is a disabled window otherwise.
+/// Clicks must not take the keyboard focus away from the program in use, which WS_EX_NOACTIVATE ensures.
+/// Windows Graphics Capture (WGC in OBS) refuses to start on a window that has it, but does not mind it
+/// once running, so the cat has it only while the pointer is on it. See also passFocusOn.
 void setClickThrough(HWND hwnd, bool transparent) {
     LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
     bool isTrans = (ex & WS_EX_TRANSPARENT) != 0;
     if (isTrans != transparent) {
-        if (transparent) {
-            EnableWindow(hwnd, FALSE);
-            ex = (ex | WS_EX_TRANSPARENT) & ~WS_EX_NOACTIVATE;
-        } else {
-            ex = (ex | WS_EX_NOACTIVATE) & ~WS_EX_TRANSPARENT;
-        }
+        if (transparent) ex = (ex | WS_EX_TRANSPARENT) & ~WS_EX_NOACTIVATE;
+        else ex = (ex | WS_EX_NOACTIVATE) & ~WS_EX_TRANSPARENT;
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
-        if (!transparent) EnableWindow(hwnd, TRUE);
     }
+}
+
+/// When a program closes, Windows may give the focus to the cat because it is the topmost window left.
+/// Gives it to the next window a user could have been working in.
+void passFocusOn(HWND hwnd) {
+    if (GetForegroundWindow() != hwnd) return;
+    for (HWND next = GetWindow(hwnd, GW_HWNDNEXT); next; next = GetWindow(next, GW_HWNDNEXT)) {
+        if (!IsWindowVisible(next) || !IsWindowEnabled(next) || IsIconic(next)) continue;
+        if (GetWindowLongPtrW(next, GWL_EXSTYLE) & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)) continue;
+        DWORD cloaked = 0; // suspended store apps and windows on other virtual desktops
+        DwmGetWindowAttribute(next, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
+        if (cloaked) continue;
+        SetForegroundWindow(next);
+        return;
+    }
+    SetForegroundWindow(GetShellWindow());
 }
 
 void setGreenScreenCapture(AppState& app, bool enabled) {
@@ -1298,6 +1312,15 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             break;
 
+        case WM_ACTIVATE:
+            // Not from inside the activation itself, which Windows has not finished yet.
+            if (app && hwnd == app->hwnd && LOWORD(wParam) != WA_INACTIVE) PostMessageW(hwnd, WM_PASS_FOCUS_ON, 0, 0);
+            break;
+
+        case WM_PASS_FOCUS_ON:
+            if (app && hwnd == app->hwnd) passFocusOn(hwnd);
+            return 0;
+
         case WM_INPUT:
             if (app) app->input.handleRawInput(lParam);
             return DefWindowProcW(hwnd, msg, wParam, lParam);
@@ -1783,7 +1806,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     }
 
     // WGC also refuses tool windows and windows owned by one, so a plain hidden owner keeps the cat off the
-    // taskbar. It starts click-through and disabled; see setClickThrough.
+    // taskbar. It starts click-through; see setClickThrough.
     const HWND overlayOwner = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, hInst, nullptr);
     DWORD exStyle = WS_EX_LAYERED | WS_EX_TRANSPARENT
                   | (app.settings.alwaysOnTop ? WS_EX_TOPMOST : 0);
@@ -1792,7 +1815,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         exStyle,
         wc.lpszClassName,
         L"SachiCat",
-        WS_POPUP | WS_DISABLED,
+        WS_POPUP,
         initX, initY, initW, initH,
         overlayOwner, nullptr, hInst, nullptr
     );
