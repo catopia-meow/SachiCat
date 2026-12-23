@@ -36,10 +36,15 @@ namespace {
 
 // The app was called KuroCat before it became SachiCat. These names stay as they are on purpose:
 // renaming them would reset every existing user's settings and launch-at-login entry, and would
-// stop a new version from finding and replacing an older running copy.
+// stop a new version from finding and replacing an older running copy. The overlay class is the one
+// exception: it changed after 2.10, and the old name is still looked up.
 constexpr const wchar_t* VERSION_PROP = L"KuroCatVersion";
 constexpr const wchar_t* TRAY_OWNER_CLASS = L"KuroCatTrayOwnerClass";
-constexpr const wchar_t* OVERLAY_CLASS = L"KuroCatOverlayWindowClass";
+// "Chrome" is in the new name for OBS: its Window Capture on "Automatic" picks a method by class name, and
+// only names containing "Chrome" or "Mozilla" get WGC. Any other name gets BitBlt, which shows a
+// transparent layered window as a black box.
+constexpr const wchar_t* OVERLAY_CLASS = L"KuroCatChromeOverlayWindowClass";
+constexpr const wchar_t* OLD_OVERLAY_CLASS = L"KuroCatOverlayWindowClass"; // up to 2.10
 constexpr double FRAME_INTERVAL = 1.0 / 60.0;          // while typing, moving the mouse or interacting
 constexpr double IDLE_FRAME_INTERVAL = 1.0 / 30.0;     // awake but nobody is using the computer
 constexpr double SLEEPING_FRAME_INTERVAL = 1.0 / 15.0; // asleep: only slow breathing and floating z's
@@ -1593,6 +1598,11 @@ void CALLBACK onForegroundChanged(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD,
     if (g_app) g_app->pendingTopmostTime = nowSeconds() + 0.4;
 }
 
+HWND findRunningOverlay() {
+    const HWND overlay = FindWindowW(OVERLAY_CLASS, nullptr);
+    return overlay ? overlay : FindWindowW(OLD_OVERLAY_CLASS, nullptr);
+}
+
 /// Asks the already-running KuroCat to exit and waits for it. Builds <= 1.3.2 do not know
 /// WM_REQUEST_QUIT, but they shut down cleanly when their overlay window receives WM_CLOSE.
 bool shutDownRunningInstance(HWND owner, DWORD timeoutMs) {
@@ -1600,14 +1610,14 @@ bool shutDownRunningInstance(HWND owner, DWORD timeoutMs) {
     if (owner) GetWindowThreadProcessId(owner, &pid);
     HANDLE hProc = pid ? OpenProcess(SYNCHRONIZE, FALSE, pid) : nullptr;
     if (owner) PostMessageW(owner, WM_REQUEST_QUIT, 0, 0);
-    if (HWND overlay = FindWindowW(OVERLAY_CLASS, nullptr)) PostMessageW(overlay, WM_CLOSE, 0, 0);
+    if (HWND overlay = findRunningOverlay()) PostMessageW(overlay, WM_CLOSE, 0, 0);
     bool gone = false;
     if (hProc) {
         gone = (WaitForSingleObject(hProc, timeoutMs) == WAIT_OBJECT_0);
         CloseHandle(hProc);
     } else {
         for (DWORD waited = 0; waited <= timeoutMs; waited += 100) {
-            if (!FindWindowW(TRAY_OWNER_CLASS, nullptr) && !FindWindowW(OVERLAY_CLASS, nullptr)) { gone = true; break; }
+            if (!FindWindowW(TRAY_OWNER_CLASS, nullptr) && !findRunningOverlay()) { gone = true; break; }
             Sleep(100);
         }
     }
