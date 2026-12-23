@@ -7,26 +7,23 @@ permissions:
 jobs:
   probe:
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - name: Get OBS and v2.10
-        shell: pwsh
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build
+        shell: cmd
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd probe
+          cl /nologo /std:c++20 /EHsc /utf-8 /W3 /DUNICODE wgc.cpp || exit /b 1
           gh release download v2.10 -R ${{ github.repository }} -p SachiCat-Windows-x64.exe -O SachiCat-old.exe
-          gh release download -R obsproject/obs-studio -p "OBS-Studio-*-Windows-x64.zip" -O obs.zip
-          Expand-Archive obs.zip obs
-          pip install obsws-python pillow
-      - name: Focus
-        shell: pwsh
+          pip install uiautomation
+      - name: Shell
+        shell: cmd
         run: |
           cd probe
-          python -X utf8 -u focus.py
-      - name: Capture
-        shell: pwsh
-        run: |
-          cd probe
-          python -X utf8 probe.py
+          python -X utf8 -u shell.py

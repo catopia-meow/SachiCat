@@ -5,6 +5,8 @@
 #include <atomic>
 #include <cstdio>
 #include <vector>
+#include <string>
+#include <shobjidl.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.Capture.h>
 #include <winrt/Windows.Graphics.DirectX.h>
@@ -13,6 +15,7 @@
 #include <windows.graphics.directx.direct3d11.interop.h>
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "user32.lib")
+#pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "windowsapp.lib")
@@ -65,30 +68,27 @@ int main(int argc, char** argv) {
     ((HRESULT(WINAPI*)(Opt, void**))GetProcAddress(LoadLibraryW(L"CoreMessaging.dll"), "CreateDispatcherQueueController"))(opt, &ctl);
     if (FAILED(D3D11CreateDevice(0, D3D_DRIVER_TYPE_WARP, 0, D3D11_CREATE_DEVICE_BGRA_SUPPORT, 0, 0, D3D11_SDK_VERSION, dev.put(), 0, ctx.put()))) return puts("no D3D"), 1;
     winrt::com_ptr<::IInspectable> in; CreateDirect3D11DeviceFromDXGIDevice(dev.as<IDXGIDevice>().get(), in.put()); rt = in.as<D::Direct3D11::IDirect3DDevice>();
-    if (argc > 1) {
+    if (argc == 2) {
         for (auto c : {L"KuroCatOverlayWindowClass", L"KuroCatChromeOverlayWindowClass"}) if (HWND h = FindWindowW(c, 0)) capture(argv[1], h, 0);
         return 0;
     }
     WNDCLASSW w{}; w.lpfnWndProc = DefWindowProcW; w.lpszClassName = L"WgcProbe"; w.hInstance = GetModuleHandleW(0); RegisterClassW(&w);
-    WNDCLASSW o{}; o.lpfnWndProc = DefWindowProcW; o.lpszClassName = L"WgcOwner"; o.hInstance = w.hInstance; RegisterClassW(&o);
-    static UINT hook = RegisterWindowMessageW(L"SHELLHOOK"); static std::vector<std::pair<int, HWND>> seen;
-    WNDCLASSW k{}; k.lpszClassName = L"WgcShell"; k.hInstance = w.hInstance;
-    k.lpfnWndProc = [](HWND h, UINT m, WPARAM a, LPARAM b) -> LRESULT { if (m == hook) seen.push_back({(int)a & 0x7fff, (HWND)b}); return DefWindowProcW(h, m, a, b); }; RegisterClassW(&k);
-    HWND shell = CreateWindowExW(0, L"WgcShell", L"", WS_POPUP, 0, 0, 1, 1, 0, 0, w.hInstance, 0); RegisterShellHookWindow(shell);
-    const DWORD base = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST, NA = WS_EX_NOACTIVATE, AW = WS_EX_APPWINDOW, TW = WS_EX_TOOLWINDOW;
-    struct { const char* n; DWORD ex; int owner; DWORD ownerEx; } v[] = { {"base", base, 0, 0}, {"base+owner", base, 1, 0}, {"base+tool owner", base, 1, TW},
-        {"NA", base | NA, 0, 0}, {"NA+owner", base | NA, 1, 0}, {"NA+tool owner", base | NA, 1, TW}, {"NA+APP", base | NA | AW, 0, 0}, {"NA+APP+owner", base | NA | AW, 1, 0}, {"tool", base | TW, 0, 0}, {"tool+NA", base | TW | NA, 0, 0}, {"tool+APP", base | TW | AW, 0, 0} };
-    for (auto& x : v) {
-        HWND own = x.owner ? CreateWindowExW(x.ownerEx, L"WgcOwner", L"owner", WS_POPUP, 0, 0, 0, 0, 0, 0, w.hInstance, 0) : 0;
-        HWND h = CreateWindowExW(x.ex, L"WgcProbe", L"probe", WS_POPUP, 100, 100, 200, 200, own, 0, w.hInstance, 0);
-        seen.clear(); ulw(h, 0); ShowWindow(h, SW_SHOWNOACTIVATE); pump(600);
-        bool taskbar = false; for (auto& e : seen) taskbar |= e.first == HSHELL_WINDOWCREATED && e.second == h;
-        capture(x.n, h, ulw);
-        // Another program is in front and closes: does Windows hand the keyboard to the cat?
-        STARTUPINFOW si{sizeof si}; PROCESS_INFORMATION pi{}; wchar_t cmd[] = L"charmap.exe"; CreateProcessW(0, cmd, 0, 0, 0, 0, 0, 0, &si, &pi); pump(2000);
-        HWND c = FindWindowW(L"MyUniClass", 0); if (!c) c = FindWindowW(0, L"Character Map"); if (c) { SwitchToThisWindow(c, TRUE); pump(500); }
-        bool wasFront = c && GetForegroundWindow() == c; if (c) PostMessageW(c, WM_CLOSE, 0, 0); pump(1000);
-        printf("   taskbar button %d; front app closed (was front %d): cat got focus %d\n", taskbar, wasFront, GetForegroundWindow() == h);
-        TerminateProcess(pi.hProcess, 0); CloseHandle(pi.hProcess); CloseHandle(pi.hThread); DestroyWindow(h); if (own) DestroyWindow(own); pump(200);
-    }
+    // hold: one window in the given style until killed. argv: hold <name>
+    const DWORD base = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST, NA = WS_EX_NOACTIVATE, AW = WS_EX_APPWINDOW;
+    std::string n = argv[2]; bool owned = n != "na-app" && n != "na-app-deltab" && n != "bare";
+    HWND own = owned ? CreateWindowExW(0, L"STATIC", 0, WS_POPUP, 0, 0, 0, 0, 0, 0, w.hInstance, 0) : 0;
+    static bool handOver = n == "owner-handover"; static UINT tab = RegisterWindowMessageW(L"TaskbarButtonCreated"); static bool del = n == "na-app-deltab";
+    WNDCLASSW q = w; q.lpszClassName = L"WgcHold"; q.lpfnWndProc = [](HWND h, UINT m, WPARAM a, LPARAM b) -> LRESULT {
+        if (m == tab && del) { winrt::com_ptr<ITaskbarList> t; CoCreateInstance(CLSID_TaskbarList, 0, CLSCTX_ALL, IID_PPV_ARGS(t.put())); t->HrInit(); t->DeleteTab(h); puts("   deleted the taskbar button"); }
+        if (m == WM_ACTIVATE && LOWORD(a) != WA_INACTIVE && handOver) PostMessageW(h, WM_APP, 0, 0);
+        if (m == WM_APP) for (HWND x = GetWindow(h, GW_HWNDNEXT); x; x = GetWindow(x, GW_HWNDNEXT)) {
+            DWORD cl = 0; DwmGetWindowAttribute(x, DWMWA_CLOAKED, &cl, 4);
+            if (IsWindowVisible(x) && IsWindowEnabled(x) && !IsIconic(x) && !cl && !(GetWindowLongPtrW(x, GWL_EXSTYLE) & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW))) { SetForegroundWindow(x); break; } }
+        return DefWindowProcW(h, m, a, b); }; RegisterClassW(&q);
+    HWND h = CreateWindowExW(base | (n.rfind("na-app", 0) == 0 ? NA | AW : 0), L"WgcHold", L"HeldCat", WS_POPUP, 600, 300, 200, 200, own, 0, w.hInstance, 0);
+    ulw(h, 0); ShowWindow(h, SW_SHOWNOACTIVATE); pump(500);
+    capture(n.c_str(), h, [](HWND h, int i) { ulw(h, i); LONG_PTR e = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        if (i == 7) SetWindowLongPtrW(h, GWL_EXSTYLE, (e | WS_EX_NOACTIVATE) & ~WS_EX_TRANSPARENT);
+        if (i == 14 && !(e & WS_EX_APPWINDOW)) SetWindowLongPtrW(h, GWL_EXSTYLE, (e & ~WS_EX_NOACTIVATE) | WS_EX_TRANSPARENT); });
+    puts("ready"); for (;;) pump(1000);
 }
