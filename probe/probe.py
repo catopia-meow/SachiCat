@@ -74,7 +74,9 @@ def frames(src):
 def quit():
     u.PostMessageW(u.FindWindowW(OLD, None), 0x10, 0, 0); time.sleep(3)
 def yellow(box):
-    im = ImageGrab.grab(box).convert('RGB'); return sum(r > 200 and 130 < g < 230 and b < 110 for r, g, b in im.getdata())
+    im = ImageGrab.grab(box).convert('RGB'); W, H = im.size; px = im.load()
+    ring = [px[x, y] for y in range(H) for x in range(W) if min(x, y, W - 1 - x, H - 1 - y) < 15] # 12 px outside the cat window, 3 inside
+    return sum(r > 200 and 130 < g < 230 and b < 110 for r, g, b in ring)
 def desk():
     r = wintypes.RECT(); u.GetWindowRect(u.FindWindowW(OLD, None), ctypes.byref(r)); return (r.left - 12, r.top - 12, r.right + 12, r.bottom + 12)
 setting(GreenScreenCapture=0, LiveCapture=None)
@@ -87,6 +89,7 @@ quit(); print('quit', q.poll() is not None); q = start('SachiCat-new.exe'); time
 print('--- closed from Alt+Tab'); u.PostMessageW(u.FindWindowW(NEW, None), 0x10, 0, 0); time.sleep(2); print(cls(), 'running', q.poll() is None, 'LiveCapture', read('LiveCapture')); quit()
 print('--- green'); setting(GreenScreenCapture=1, LiveCapture=None); q = start('SachiCat-new.exe'); time.sleep(4); print('on after an upgrade with green on', cls())
 make('green_bitblt', 'new', 1); report('green_auto', 'new_auto'); report('green_wgc', 'new_wgc'); report('green_bitblt', 'green_bitblt'); frames('new_auto'); frames('green_bitblt')
+print('--- green to transparent and hidden, while captured'); setting(GreenScreenCapture=0); quit(); q = start('SachiCat-new.exe'); time.sleep(4); report('back_to_transparent', 'new_auto')
 quit(); print('quit', q.poll() is not None); setting(GreenScreenCapture=0)
 o.terminate(); time.sleep(3)
 for f in sorted((cfg / 'logs').glob('*.txt')):

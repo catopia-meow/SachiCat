@@ -20,27 +20,6 @@ jobs:
           call tests\windows\run.bat || exit /b 1
           cd windows
           call build.bat
-  focus:
-    runs-on: windows-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v4
-      - shell: pwsh
-        run: |
-          cd probe
-          gh release download v2.10 -R ${{ github.repository }} -p SachiCat-Windows-x64.exe -O SachiCat-old.exe
-          python -X utf8 -u focus.py
-  shell:
-    runs-on: windows-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v4
-      - shell: pwsh
-        run: |
-          cd probe
-          gh release download v2.10 -R ${{ github.repository }} -p SachiCat-Windows-x64.exe -O SachiCat-old.exe
-          pip install -q uiautomation
-          python -X utf8 -u shell.py
   probe:
     runs-on: windows-latest
     timeout-minutes: 8
