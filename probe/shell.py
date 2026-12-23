@@ -11,7 +11,12 @@ def names(c, depth=0, out=None):
         if depth < 9: names(x, depth + 1, out)
     return out
 def alttab():
-    u.keybd_event(0x12, 0, 0, 0); time.sleep(.1); u.keybd_event(9, 0, 0, 0); time.sleep(.05); u.keybd_event(9, 0, 2, 0); time.sleep(1.2)
+    for i in range(6):
+        r = alttab1()
+        if any('App' in n for _, l in r for n in l): return i, r
+    return 'nothing listed', r
+def alttab1():
+    u.keybd_event(0x12, 0, 0, 0); time.sleep(.1); u.keybd_event(9, 0, 0, 0); time.sleep(.05); u.keybd_event(9, 0, 2, 0); time.sleep(2)
     out = []
     try:
         for w in a.GetRootControl().GetChildren():
@@ -23,10 +28,10 @@ def taskbar():
     return [n for w in (t, p) if w.Exists(1) for n in names(w)]
 def front(title):
     p = subprocess.Popen([sys.executable, str(here / 'front.py'), title]); time.sleep(2.2); h = u.FindWindowW(None, title); u.SwitchToThisWindow(h, True); time.sleep(.5); return p, h
-for v in ('bare', 'owner', 'owner-handover', 'na-app-deltab', 'cat-old'):
+for v in ('cat-new', 'cat-old', 'cat-new'):
     print('===', v, flush=True)
     x, hx = front('App A')
-    c = subprocess.Popen([str(here / 'SachiCat-old.exe'), '--no-elevate'] if v == 'cat-old' else [str(here / 'wgc.exe'), 'hold', v]); time.sleep(5)
+    c = subprocess.Popen([str(here / f'SachiCat-{v[4:]}.exe'), '--no-elevate']); time.sleep(5)
     print('front', fg()); print('alt-tab', alttab()); print('taskbar', taskbar(), flush=True)
     y, hy = front('App B'); y.kill(); time.sleep(.8); print('B closed ->', fg()); x.kill(); time.sleep(.8); print('A closed ->', fg())
     x, hx = front('App C'); print('alt-tab afterwards', alttab(), flush=True); x.kill(); c.kill(); time.sleep(.5)
