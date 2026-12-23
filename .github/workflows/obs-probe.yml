@@ -7,9 +7,9 @@ permissions:
 env:
   GH_TOKEN: ${{ github.token }}
 jobs:
-  checks:
+  border:
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
@@ -17,21 +17,10 @@ jobs:
           arch: x64
       - shell: cmd
         run: |
-          call tests\windows\run.bat || exit /b 1
-          cd windows
-          call build.bat
-  shell:
-    runs-on: windows-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v4
-      - name: Shell
-        shell: pwsh
-        run: |
           cd probe
-          gh release download v2.10 -R ${{ github.repository }} -p SachiCat-Windows-x64.exe -O SachiCat-old.exe
-          pip install -q uiautomation
-          python -X utf8 -u shell.py
+          cl /nologo /std:c++20 /EHsc /utf-8 /W3 /DUNICODE wgc.cpp || exit /b 1
+          echo === border
+          wgc.exe border
   probe:
     runs-on: windows-latest
     timeout-minutes: 10
@@ -46,4 +35,3 @@ jobs:
           Expand-Archive obs.zip obs
           pip install -q obsws-python pillow
           python -X utf8 -u probe.py
-          python -X utf8 -u focus.py

@@ -68,11 +68,41 @@ int main(int argc, char** argv) {
     ((HRESULT(WINAPI*)(Opt, void**))GetProcAddress(LoadLibraryW(L"CoreMessaging.dll"), "CreateDispatcherQueueController"))(opt, &ctl);
     if (FAILED(D3D11CreateDevice(0, D3D_DRIVER_TYPE_WARP, 0, D3D11_CREATE_DEVICE_BGRA_SUPPORT, 0, 0, D3D11_SDK_VERSION, dev.put(), 0, ctx.put()))) return puts("no D3D"), 1;
     winrt::com_ptr<::IInspectable> in; CreateDirect3D11DeviceFromDXGIDevice(dev.as<IDXGIDevice>().get(), in.put()); rt = in.as<D::Direct3D11::IDirect3DDevice>();
-    if (argc == 2) {
+    if (argc == 2 && std::string(argv[1]) != "border") {
         for (auto c : {L"KuroCatOverlayWindowClass", L"KuroCatChromeOverlayWindowClass"}) if (HWND h = FindWindowW(c, 0)) capture(argv[1], h, 0);
         return 0;
     }
     WNDCLASSW w{}; w.lpfnWndProc = DefWindowProcW; w.lpszClassName = L"WgcProbe"; w.hInstance = GetModuleHandleW(0); RegisterClassW(&w);
+    if (std::string(argv[1]) == "border") {
+        // Captures one window with the border left on, then looks for border pixels on the desktop and in the frame.
+        const DWORD ex = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+        struct { const char* n; int x, y; DWORD top; } t[] = { {"on screen", 300, 300, WS_EX_TOPMOST}, {"off screen left", -3000, 300, 0}, {"off screen, 1 px inside", -199, 300, 0}, {"far off screen", -20000, -20000, 0} };
+        for (auto& x : t) for (bool wanted : {true, false}) {
+            HWND own = CreateWindowExW(0, L"STATIC", 0, WS_POPUP, 0, 0, 0, 0, 0, 0, w.hInstance, 0);
+            HWND h = CreateWindowExW(ex | x.top, L"WgcProbe", L"probe", WS_POPUP, x.x, x.y, 200, 200, own, 0, w.hInstance, 0);
+            ulw(h, 0); ShowWindow(h, SW_SHOWNOACTIVATE); pump(400);
+            auto yellow = [] { int W = GetSystemMetrics(SM_CXSCREEN), H = GetSystemMetrics(SM_CYSCREEN), n = 0; HDC s = GetDC(0), m = CreateCompatibleDC(s);
+                BITMAPINFO b{{sizeof(BITMAPINFOHEADER), W, -H, 1, 32}}; DWORD* p; HBITMAP bm = CreateDIBSection(s, &b, 0, (void**)&p, 0, 0); SelectObject(m, bm); BitBlt(m, 0, 0, W, H, s, 0, 0, SRCCOPY | CAPTUREBLT); GdiFlush();
+                for (int i = 0; i < W * H; i++) { int r = p[i] >> 16 & 255, g = p[i] >> 8 & 255, c = p[i] & 255; n += r > 200 && g > 130 && g < 230 && c < 110; } DeleteDC(m); DeleteObject(bm); ReleaseDC(0, s); return n; };
+            int before = yellow();
+            try {
+                auto f = winrt::get_activation_factory<C::GraphicsCaptureItem, IGraphicsCaptureItemInterop>(); C::GraphicsCaptureItem item{nullptr};
+                HRESULT hr = f->CreateForWindow(h, winrt::guid_of<C::GraphicsCaptureItem>(), winrt::put_abi(item));
+                if (FAILED(hr)) { printf("%s: refused %08lx\n", x.n, hr); DestroyWindow(h); continue; }
+                auto pool = C::Direct3D11CaptureFramePool::Create(rt, D::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, item.Size()); auto s = pool.CreateCaptureSession(item);
+                if (!wanted) { C::GraphicsCaptureAccess::RequestAccessAsync(C::GraphicsCaptureAccessKind::Borderless); pump(500); s.IsBorderRequired(false); }
+                s.StartCapture(); int n = 0, yel = 0, clear = 0; UINT fw = 0, fh = 0;
+                for (int i = 0; i < 40; i++) { ulw(h, i); pump(40); while (auto fr = pool.TryGetNextFrame()) { n++; winrt::com_ptr<ID3D11Texture2D> tx, st;
+                    fr.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>()->GetInterface(IID_PPV_ARGS(tx.put())); D3D11_TEXTURE2D_DESC d; tx->GetDesc(&d); fw = d.Width; fh = d.Height;
+                    d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0; dev->CreateTexture2D(&d, 0, st.put()); ctx->CopyResource(st.get(), tx.get()); D3D11_MAPPED_SUBRESOURCE m;
+                    if (SUCCEEDED(ctx->Map(st.get(), 0, D3D11_MAP_READ, 0, &m))) { yel = clear = 0; for (UINT y = 0; y < fh; y++) for (UINT q = 0; q < fw; q++) { DWORD p = ((DWORD*)((BYTE*)m.pData + y * m.RowPitch))[q]; clear += !(p >> 24); yel += (p >> 16 & 255) > 200 && (p >> 8 & 255) > 130 && (p & 255) < 110; } ctx->Unmap(st.get(), 0); } } }
+                printf("%s, border %s: frames %d %ux%u clear %d%% yellow in frame %d; yellow on the desktop %d -> %d\n", x.n, wanted ? "left on" : "turned off", n, fw, fh, fw ? clear * 100 / int(fw * fh) : 0, yel, before, yellow());
+                s.Close(); pool.Close();
+            } catch (winrt::hresult_error const& e) { printf("%s: error %08x\n", x.n, (unsigned)e.code().value); }
+            DestroyWindow(h); DestroyWindow(own); pump(300);
+        }
+        return 0;
+    }
     // hold: one window in the given style until killed. argv: hold <name>
     const DWORD base = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST, NA = WS_EX_NOACTIVATE, AW = WS_EX_APPWINDOW;
     std::string n = argv[2]; bool owned = n != "na-app" && n != "na-app-deltab" && n != "bare";
