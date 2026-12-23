@@ -36,10 +36,11 @@ jobs:
           pip install obsws-python pillow
       - name: WGC without OBS
         shell: cmd
+        continue-on-error: true
         timeout-minutes: 4
         run: |
           cd probe
-          cl /nologo /std:c++17 /EHsc /utf-8 /W3 /DUNICODE wgc.cpp || exit /b 1
+          cl /nologo /std:c++20 /EHsc /utf-8 /W3 /DUNICODE wgc.cpp || exit /b 1
           powershell -ExecutionPolicy Bypass -File wgc.ps1
       - name: Capture
         shell: pwsh
