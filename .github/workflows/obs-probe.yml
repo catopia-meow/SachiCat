@@ -1,0 +1,48 @@
+name: OBS capture probe
+on:
+  push:
+    branches: [ ci/obs-capture ]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Checks and trial build
+        shell: cmd
+        run: |
+          call tests\windows\run.bat || exit /b 1
+          cd windows
+          call build.bat || exit /b 1
+          copy SachiCat.exe ..\probe\SachiCat-new.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial
+          path: windows/SachiCat.exe
+      - name: Get OBS and v2.10
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd probe
+          gh release download v2.10 -R ${{ github.repository }} -p SachiCat-Windows-x64.exe -O SachiCat-old.exe
+          gh release download -R obsproject/obs-studio -p "OBS-Studio-*-Windows-x64.zip" -O obs.zip
+          Expand-Archive obs.zip obs
+          pip install obsws-python pillow
+      - name: Capture
+        shell: pwsh
+        run: |
+          cd probe
+          python -X utf8 probe.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: |
+            probe/*.png
+            probe/obs/config/obs-studio/logs
