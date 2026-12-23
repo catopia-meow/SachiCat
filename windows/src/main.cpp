@@ -557,13 +557,21 @@ void quitApp(AppState& app) {
     else PostQuitMessage(0);
 }
 
+/// Also keeps the cat from ever taking the keyboard focus. WS_EX_NOACTIVATE would do that alone, but
+/// Windows Graphics Capture (WGC in OBS) refuses to start on a window that has it. So the cat has it only
+/// while the pointer is on it, which a running capture does not mind, and is a disabled window otherwise.
 void setClickThrough(HWND hwnd, bool transparent) {
     LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
     bool isTrans = (ex & WS_EX_TRANSPARENT) != 0;
     if (isTrans != transparent) {
-        if (transparent) ex |= WS_EX_TRANSPARENT;
-        else ex &= ~WS_EX_TRANSPARENT;
+        if (transparent) {
+            EnableWindow(hwnd, FALSE);
+            ex = (ex | WS_EX_TRANSPARENT) & ~WS_EX_NOACTIVATE;
+        } else {
+            ex = (ex | WS_EX_NOACTIVATE) & ~WS_EX_TRANSPARENT;
+        }
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+        if (!transparent) EnableWindow(hwnd, TRUE);
     }
 }
 
@@ -1290,10 +1298,6 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             break;
 
-        case WM_MOUSEACTIVATE:
-            if (app && hwnd == app->hwnd) return MA_NOACTIVATE;
-            break;
-
         case WM_INPUT:
             if (app) app->input.handleRawInput(lParam);
             return DefWindowProcW(hwnd, msg, wParam, lParam);
@@ -1778,9 +1782,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         computeDefaultOrigin(initW, initH, initX, initY);
     }
 
-    // Windows Graphics Capture (WGC in OBS) refuses windows with WS_EX_NOACTIVATE or WS_EX_TOOLWINDOW, and
-    // windows whose owner is a tool window. Without those styles a plain hidden owner keeps the cat off the
-    // taskbar, and WM_MOUSEACTIVATE keeps clicks on it from taking the keyboard focus.
+    // WGC also refuses tool windows and windows owned by one, so a plain hidden owner keeps the cat off the
+    // taskbar. It starts click-through and disabled; see setClickThrough.
     const HWND overlayOwner = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, hInst, nullptr);
     DWORD exStyle = WS_EX_LAYERED | WS_EX_TRANSPARENT
                   | (app.settings.alwaysOnTop ? WS_EX_TOPMOST : 0);
@@ -1789,7 +1792,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         exStyle,
         wc.lpszClassName,
         L"SachiCat",
-        WS_POPUP,
+        WS_POPUP | WS_DISABLED,
         initX, initY, initW, initH,
         overlayOwner, nullptr, hInst, nullptr
     );
