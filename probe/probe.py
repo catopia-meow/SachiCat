@@ -50,32 +50,20 @@ def make(src, exe, method=0):
     time.sleep(5)
 subprocess.run(['taskkill', '/F', '/IM', 'msedge.exe'], capture_output=True)
 from ctypes import wintypes
-def name(h):
-    b = ctypes.create_unicode_buffer(99); u.GetClassNameW(h, b, 99); return b.value
-def focus(tag):
-    h = u.FindWindowW((cls() or [''])[0], None); r = wintypes.RECT(); u.GetWindowRect(h, ctypes.byref(r))
-    ex = u.GetWindowLongW(h, -20) & 0xffffffff
-    print(f'{tag}: ex {ex:08x} owner {bool(u.GetWindow(h, 4))} topmost {bool(ex & 8)}')
-    m = subprocess.Popen(['charmap.exe']); time.sleep(2); c = u.FindWindowW('MyUniClass', None); u.SwitchToThisWindow(c, True); time.sleep(.7)
-    print('  charmap in front', u.GetForegroundWindow() == c)
-    x, y = (r.left + r.right) // 2, r.top + (r.bottom - r.top) * 55 // 100
-    u.SetCursorPos(x, y); time.sleep(1.2)
-    hit = u.WindowFromPoint(wintypes.POINT(x, y)); print('  cat receives the pointer', hit == h, name(hit))
-    u.mouse_event(2, 0, 0, 0, 0); time.sleep(.15); u.mouse_event(4, 0, 0, 0, 0); time.sleep(.8)
-    print('  after clicking the cat, charmap still in front', u.GetForegroundWindow() == c, name(u.GetForegroundWindow()))
-    u.mouse_event(2, 0, 0, 0, 0); time.sleep(.1)
-    for i in range(12): u.SetCursorPos(x - i * 8, y); time.sleep(.03)
-    u.mouse_event(4, 0, 0, 0, 0); time.sleep(.8); r2 = wintypes.RECT(); u.GetWindowRect(h, ctypes.byref(r2))
-    print('  after dragging', r.left, '->', r2.left, 'charmap still in front', u.GetForegroundWindow() == c, name(u.GetForegroundWindow()))
-    u.SetCursorPos(5, 5); u.ShowWindow(c, 6); time.sleep(1); print('  after minimising charmap, in front:', name(u.GetForegroundWindow())); m.kill(); time.sleep(.5)
-    print('  after closing it, in front:', name(u.GetForegroundWindow()))
-green(0); p = start('SachiCat-old.exe'); print('old classes', cls()); focus('old')
+def hover():
+    h = u.FindWindowW(NEW, None); r = wintypes.RECT(); u.GetWindowRect(h, ctypes.byref(r)); x, y = (r.left + r.right) // 2, r.top + (r.bottom - r.top) * 55 // 100
+    u.SetCursorPos(x, y); time.sleep(1.5); print(f'  hovering: ex {u.GetWindowLongW(h, -20) & 0xffffffff:08x} enabled {bool(u.IsWindowEnabled(h))}')
+    shots = []
+    for i in range(4): shots.append(c.get_source_screenshot('new_auto', 'png', None, None, -1).image_data); time.sleep(.4)
+    print('  different frames while hovering', len(set(shots)), 'of 4'); report('new_auto_hover', 'new_auto')
+    u.SetCursorPos(5, 5); time.sleep(1.5); print(f'  left: ex {u.GetWindowLongW(h, -20) & 0xffffffff:08x} enabled {bool(u.IsWindowEnabled(h))}'); report('new_auto_after_hover', 'new_auto')
+green(0); p = start('SachiCat-old.exe'); print('old classes', cls());
 make('old_auto', 'old'); report('old_auto', 'old_auto')
 make('old_wgc', 'old', 2); report('old_wgc', 'old_wgc')
 print('--- upgrade over the running old version')
 q = start('SachiCat-new.exe'); print('old exited', p.poll() is not None, 'new running', q.poll() is None, cls())
 report('old_auto_source_after_upgrade', 'old_auto'); report('old_wgc_source_after_upgrade', 'old_wgc')
-make('new_auto', 'new'); make('new_wgc', 'new', 2); focus('new'); time.sleep(1); report('new_wgc', 'new_wgc'); report('new_auto', 'new_auto')
+make('new_auto', 'new'); make('new_wgc', 'new', 2); report('new_wgc', 'new_wgc'); report('new_auto', 'new_auto'); hover()
 ImageGrab.grab().save(here / 'desktop.png')
 print('--- new restarted'); stop(q); q = start('SachiCat-new.exe'); time.sleep(4); report('new_auto_after_restart', 'new_auto')
 print('--- takeover new by new'); r = subprocess.Popen([str(here / 'SachiCat-new.exe'), '--no-elevate', '--takeover']); time.sleep(8)
