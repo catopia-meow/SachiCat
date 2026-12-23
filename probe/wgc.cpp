@@ -33,7 +33,7 @@ void capture(const char* tag, HWND h, void (*paint)(HWND, int)) {
         auto pool = C::Direct3D11CaptureFramePool::Create(rt, D::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, item.Size());
         auto s = pool.CreateCaptureSession(item); s.StartCapture();
         int n = 0; D3D11_TEXTURE2D_DESC d{}; int clear = 0, black = 0, green = 0, partial = 0, total = 0; auto size = item.Size();
-        for (int i = 0; i < 60; i++) {
+        for (int i = 0; i < 20; i++) {
             if (paint) paint(h, i); pump(50);
             while (auto fr = pool.TryGetNextFrame()) {
                 n++; winrt::com_ptr<ID3D11Texture2D> t;
@@ -70,13 +70,25 @@ int main(int argc, char** argv) {
         return 0;
     }
     WNDCLASSW w{}; w.lpfnWndProc = DefWindowProcW; w.lpszClassName = L"WgcProbe"; w.hInstance = GetModuleHandleW(0); RegisterClassW(&w);
-    struct { const char* n; DWORD ex; int layered; } v[] = { {"plain popup", 0, 0}, {"per-pixel alpha", WS_EX_LAYERED, 1}, {"alpha + click-through", WS_EX_LAYERED | WS_EX_TRANSPARENT, 1},
-        {"alpha + no-activate", WS_EX_LAYERED | WS_EX_NOACTIVATE, 1}, {"alpha + topmost", WS_EX_LAYERED | WS_EX_TOPMOST, 1}, {"alpha + all three", WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST, 1},
-        {"alpha + app window + no-activate", WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_APPWINDOW, 1}, {"whole-window alpha", WS_EX_LAYERED, 2}, {"whole-window alpha + all three", WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST, 2} };
+    WNDCLASSW o{}; o.lpfnWndProc = DefWindowProcW; o.lpszClassName = L"WgcOwner"; o.hInstance = w.hInstance; RegisterClassW(&o);
+    static UINT hook = RegisterWindowMessageW(L"SHELLHOOK"); static std::vector<std::pair<int, HWND>> seen;
+    WNDCLASSW k{}; k.lpszClassName = L"WgcShell"; k.hInstance = w.hInstance;
+    k.lpfnWndProc = [](HWND h, UINT m, WPARAM a, LPARAM b) -> LRESULT { if (m == hook) seen.push_back({(int)a & 0x7fff, (HWND)b}); return DefWindowProcW(h, m, a, b); }; RegisterClassW(&k);
+    HWND shell = CreateWindowExW(0, L"WgcShell", L"", WS_POPUP, 0, 0, 1, 1, 0, 0, w.hInstance, 0); RegisterShellHookWindow(shell);
+    const DWORD base = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST, NA = WS_EX_NOACTIVATE, AW = WS_EX_APPWINDOW, TW = WS_EX_TOOLWINDOW;
+    struct { const char* n; DWORD ex; int owner; DWORD ownerEx; } v[] = { {"base", base, 0, 0}, {"base+owner", base, 1, 0}, {"base+tool owner", base, 1, TW},
+        {"NA", base | NA, 0, 0}, {"NA+owner", base | NA, 1, 0}, {"NA+tool owner", base | NA, 1, TW}, {"NA+APP", base | NA | AW, 0, 0}, {"NA+APP+owner", base | NA | AW, 1, 0}, {"tool", base | TW, 0, 0}, {"tool+NA", base | TW | NA, 0, 0}, {"tool+APP", base | TW | AW, 0, 0} };
     for (auto& x : v) {
-        HWND h = CreateWindowExW(x.ex, L"WgcProbe", L"probe", WS_POPUP, 100, 100, 200, 200, 0, 0, w.hInstance, 0);
-        if (x.layered == 2) SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA);
-        if (x.layered == 1) ulw(h, 0);
-        ShowWindow(h, SW_SHOWNOACTIVATE); pump(500); capture(x.n, h, x.layered == 1 ? ulw : fill); DestroyWindow(h);
+        HWND own = x.owner ? CreateWindowExW(x.ownerEx, L"WgcOwner", L"owner", WS_POPUP, 0, 0, 0, 0, 0, 0, w.hInstance, 0) : 0;
+        HWND h = CreateWindowExW(x.ex, L"WgcProbe", L"probe", WS_POPUP, 100, 100, 200, 200, own, 0, w.hInstance, 0);
+        seen.clear(); ulw(h, 0); ShowWindow(h, SW_SHOWNOACTIVATE); pump(600);
+        bool taskbar = false; for (auto& e : seen) taskbar |= e.first == HSHELL_WINDOWCREATED && e.second == h;
+        capture(x.n, h, ulw);
+        // Another program is in front and closes: does Windows hand the keyboard to the cat?
+        STARTUPINFOW si{sizeof si}; PROCESS_INFORMATION pi{}; wchar_t cmd[] = L"charmap.exe"; CreateProcessW(0, cmd, 0, 0, 0, 0, 0, 0, &si, &pi); pump(2000);
+        HWND c = FindWindowW(L"MyUniClass", 0); if (!c) c = FindWindowW(0, L"Character Map"); if (c) { SwitchToThisWindow(c, TRUE); pump(500); }
+        bool wasFront = c && GetForegroundWindow() == c; if (c) PostMessageW(c, WM_CLOSE, 0, 0); pump(1000);
+        printf("   taskbar button %d; front app closed (was front %d): cat got focus %d\n", taskbar, wasFront, GetForegroundWindow() == h);
+        TerminateProcess(pi.hProcess, 0); CloseHandle(pi.hProcess); CloseHandle(pi.hThread); DestroyWindow(h); if (own) DestroyWindow(own); pump(200);
     }
 }

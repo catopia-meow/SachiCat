@@ -14,6 +14,7 @@ jobs:
         with:
           arch: x64
       - name: Checks and trial build
+        if: false
         shell: cmd
         run: |
           call tests\windows\run.bat || exit /b 1
@@ -21,10 +22,12 @@ jobs:
           call build.bat || exit /b 1
           copy SachiCat.exe ..\probe\SachiCat-new.exe
       - uses: actions/upload-artifact@v4
+        if: false
         with:
           name: trial
           path: windows/SachiCat.exe
       - name: Get OBS and v2.10
+        if: false
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,8 +44,9 @@ jobs:
         run: |
           cd probe
           cl /nologo /std:c++20 /EHsc /utf-8 /W3 /DUNICODE wgc.cpp || exit /b 1
-          powershell -ExecutionPolicy Bypass -File wgc.ps1
+          wgc.exe
       - name: Capture
+        if: false
         shell: pwsh
         run: |
           cd probe
