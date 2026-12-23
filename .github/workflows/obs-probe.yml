@@ -7,9 +7,9 @@ permissions:
 env:
   GH_TOKEN: ${{ github.token }}
 jobs:
-  border:
+  checks:
     runs-on: windows-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
@@ -17,17 +17,36 @@ jobs:
           arch: x64
       - shell: cmd
         run: |
-          cd probe
-          cl /nologo /std:c++20 /EHsc /utf-8 /W3 /DUNICODE wgc.cpp || exit /b 1
-          echo === border
-          wgc.exe border
-  probe:
+          call tests\windows\run.bat || exit /b 1
+          cd windows
+          call build.bat
+  focus:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - name: Capture and focus
-        shell: pwsh
+      - shell: pwsh
+        run: |
+          cd probe
+          gh release download v2.10 -R ${{ github.repository }} -p SachiCat-Windows-x64.exe -O SachiCat-old.exe
+          python -X utf8 -u focus.py
+  shell:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          cd probe
+          gh release download v2.10 -R ${{ github.repository }} -p SachiCat-Windows-x64.exe -O SachiCat-old.exe
+          pip install -q uiautomation
+          python -X utf8 -u shell.py
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
         run: |
           cd probe
           gh release download v2.10 -R ${{ github.repository }} -p SachiCat-Windows-x64.exe -O SachiCat-old.exe

@@ -10,7 +10,7 @@ cfg = root / 'config/obs-studio'
 for f in ('global.ini', 'user.ini'):
     (cfg / f).write_text('[General]\nFirstRun=true\nPre31Migrated=true\n')
 u = ctypes.windll.user32
-OLD, NEW = 'KuroCatOverlayWindowClass', 'KuroCatChromeOverlayWindowClass'
+OLD, NEW = 'KuroCatOverlayWindowClass', 'KuroCatChromeCaptureWindowClass'
 def cls():
     return [c for c in (OLD, NEW) if u.FindWindowW(c, None)]
 def green(on):
@@ -57,20 +57,37 @@ def hover():
     for i in range(4): shots.append(c.get_source_screenshot('new_auto', 'png', None, None, -1).image_data); time.sleep(.4)
     print('  different frames while hovering', len(set(shots)), 'of 4'); report('new_auto_hover', 'new_auto')
     u.SetCursorPos(5, 5); time.sleep(1.5); print(f'  left: ex {u.GetWindowLongW(h, -20) & 0xffffffff:08x} enabled {bool(u.IsWindowEnabled(h))}'); report('new_auto_after_hover', 'new_auto')
-green(0); p = start('SachiCat-old.exe'); print('old classes', cls());
-make('old_auto', 'old'); report('old_auto', 'old_auto')
-make('old_wgc', 'old', 2); report('old_wgc', 'old_wgc')
-print('--- upgrade over the running old version')
-q = start('SachiCat-new.exe'); print('old exited', p.poll() is not None, 'new running', q.poll() is None, cls())
-report('old_auto_source_after_upgrade', 'old_auto'); report('old_wgc_source_after_upgrade', 'old_wgc')
-make('new_auto', 'new'); make('new_wgc', 'new', 2); report('new_wgc', 'new_wgc'); report('new_auto', 'new_auto'); hover()
-ImageGrab.grab().save(here / 'desktop.png')
-print('--- new restarted'); stop(q); q = start('SachiCat-new.exe'); time.sleep(4); report('new_auto_after_restart', 'new_auto')
-print('--- takeover new by new'); r = subprocess.Popen([str(here / 'SachiCat-new.exe'), '--no-elevate', '--takeover']); time.sleep(8)
-print('first exited', q.poll() is not None, 'second running', r.poll() is None, cls()); stop(r)
-green(1); q = start('SachiCat-new.exe'); time.sleep(4); report('new_green_auto', 'new_auto'); report('new_green_wgc', 'new_wgc'); make('new_green_bitblt', 'new', 1); report('new_green_bitblt', 'new_green_bitblt')
-print('--- quit from outside'); u.PostMessageW(u.FindWindowW(NEW, None), 0x10, 0, 0); time.sleep(3); print('exited', q.poll() is not None)
-p = start('SachiCat-old.exe'); time.sleep(4); report('old_green_auto', 'old_auto'); stop(p); green(0)
+def setting(**kw):
+    k = winreg.CreateKey(winreg.HKEY_CURRENT_USER, r'Software\KuroCat')
+    for n, v in kw.items():
+        if v is None:
+            try: winreg.DeleteValue(k, n)
+            except OSError: pass
+        else: winreg.SetValueEx(k, n, 0, winreg.REG_DWORD, v)
+def read(n):
+    try: return winreg.QueryValueEx(winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\KuroCat'), n)[0]
+    except OSError: return None
+def frames(src):
+    shots = []
+    for i in range(4): shots.append(c.get_source_screenshot(src, 'png', None, None, -1).image_data); time.sleep(.4)
+    print(f'  {src}: {len(set(shots))} different frames of 4')
+def quit():
+    u.PostMessageW(u.FindWindowW(OLD, None), 0x10, 0, 0); time.sleep(3)
+def yellow(box):
+    im = ImageGrab.grab(box).convert('RGB'); return sum(r > 200 and 130 < g < 230 and b < 110 for r, g, b in im.getdata())
+def desk():
+    r = wintypes.RECT(); u.GetWindowRect(u.FindWindowW(OLD, None), ctypes.byref(r)); return (r.left - 12, r.top - 12, r.right + 12, r.bottom + 12)
+setting(GreenScreenCapture=0, LiveCapture=None)
+p = start('SachiCat-old.exe'); print('old', cls()); make('old_auto', 'old'); report('old_auto', 'old_auto')
+print('--- upgrade over the running old version, live capture off')
+q = start('SachiCat-new.exe'); print('old exited', p.poll() is not None, 'new running', q.poll() is None, cls()); make('off', 'new'); quit(); print('quit', q.poll() is not None)
+print('--- transparent'); setting(LiveCapture=1); q = start('SachiCat-new.exe'); print(cls()); before = yellow(desk())
+make('new_auto', 'new'); make('new_wgc', 'new', 2); report('new_auto', 'new_auto'); report('new_wgc', 'new_wgc'); frames('new_auto'); print('  yellow around the desktop cat', before, '->', yellow(desk()))
+quit(); print('quit', q.poll() is not None); q = start('SachiCat-new.exe'); time.sleep(4); report('new_auto_after_restart', 'new_auto')
+print('--- closed from Alt+Tab'); u.PostMessageW(u.FindWindowW(NEW, None), 0x10, 0, 0); time.sleep(2); print(cls(), 'running', q.poll() is None, 'LiveCapture', read('LiveCapture')); quit()
+print('--- green'); setting(GreenScreenCapture=1, LiveCapture=None); q = start('SachiCat-new.exe'); time.sleep(4); print('on after an upgrade with green on', cls())
+make('green_bitblt', 'new', 1); report('green_auto', 'new_auto'); report('green_wgc', 'new_wgc'); report('green_bitblt', 'green_bitblt'); frames('new_auto'); frames('green_bitblt')
+quit(); print('quit', q.poll() is not None); setting(GreenScreenCapture=0)
 o.terminate(); time.sleep(3)
 for f in sorted((cfg / 'logs').glob('*.txt')):
     for l in f.read_text(encoding='utf-8', errors='replace').splitlines():
