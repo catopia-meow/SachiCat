@@ -4,6 +4,12 @@
   <a href="README.md">简体中文</a> | <b>English</b>
 </p>
 
+## What's new
+
+<p align="center">
+  <img src="assets/new_features.png" alt="SachiCat new features (poster in Chinese): focus companion, affection and achievements, typing reports, holiday outfits, idle motions, new menu, cat mouse pointers (Windows only)" width="720">
+</p>
+
 ## Orca Cat (虎鲸猫) skin for Windows and macOS
 
 This fork adds Orca Cat (虎鲸猫), a black-and-white tuxedo cat. It is in both the Windows and macOS apps, which look and behave the same. A fresh installation starts with Orca Cat. Right-click the cat (on macOS, use the menu bar icon) and open **装扮** (looks) to switch between Orca Cat and the original skins.

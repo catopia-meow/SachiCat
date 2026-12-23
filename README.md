@@ -4,6 +4,12 @@
   <b>简体中文</b> | <a href="README.en.md">English</a>
 </p>
 
+## 新功能一览
+
+<p align="center">
+  <img src="assets/new_features.png" alt="SachiCat 新功能一览：专注陪伴、好感与成就、打字日报、节日装扮、待机小动作、新菜单、猫猫鼠标指针（仅 Windows）" width="720">
+</p>
+
 ## 虎鲸猫皮肤（Windows / macOS）
 
 这个分支加入了黑白燕尾服配色的「虎鲸猫」皮肤，Windows 版和 macOS 版都有，外观和功能保持一致。首次运行默认显示虎鲸猫。右键小猫（macOS 为菜单栏图标），打开「装扮」，即可在虎鲸猫和原版皮肤之间切换。
