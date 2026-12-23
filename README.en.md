@@ -4,6 +4,17 @@
   <a href="README.md">简体中文</a> | <b>English</b>
 </p>
 
+## Features at a glance
+
+<p align="center">
+  <img src="assets/new_features.png" alt="SachiCat new features (poster in Chinese): focus companion, affection and achievements, typing reports, holiday outfits, idle motions, new menu, cat mouse pointers (Windows only)" width="720">
+</p>
+
+<p align="center">
+  <a href="assets/existing_features.png"><img src="assets/existing_features.png" alt="SachiCat existing features (poster in Chinese): music, reactions to petting and food theft, fast typing extras, tablet and arcade modes, hunting mode, live capture, six skins" width="49%"></a>
+  <a href="assets/dopey_cat.png"><img src="assets/dopey_cat.png" alt="Dopey Cat only (poster in Chinese): rolling, five moves, reaching for the pointer, eating dango, throwing a barrel, sleeping on its side. Unofficial Monster Hunter fan art" width="49%"></a>
+</p>
+
 ## Orca Cat (虎鲸猫) skin for Windows and macOS
 
 This fork adds Orca Cat (虎鲸猫), a black-and-white tuxedo cat. It is in both the Windows and macOS apps, which look and behave the same. A fresh installation starts with Orca Cat. Right-click the cat (on macOS, use the menu bar icon) and open **装扮** (looks) to switch between Orca Cat and the original skins.
@@ -132,8 +143,10 @@ open SachiCat.app
 
 **Live capture**
 
-- Right-click the cat and select **窗口和直播 → 透明窗口（WGC）** (Window and streaming → Transparent window). In OBS, select `SachiCat` in a **Window Capture** source. Set the capture method to **Modern (WGC)** or **Windows 10 (1903 and up)**, depending on the OBS version.
-- If the capture app does not preserve transparency, select **窗口和直播 → 绿幕窗口（色度键）** (Live capture → Green screen). Capture the `SachiCat` window and apply a green chroma key filter (`#00FF00`). This mode works with the **Automatic** capture method in OBS.
+- Right-click the cat and select **窗口和直播 → 透明背景** (Window and streaming → Transparent background). In OBS, select `SachiCat` in a **Window Capture** source and leave the capture method on **Automatic**. OBS captures a synchronized copy of the cat that is off the screen, so no yellow border appears around the cat on your desktop.
+- The setting is remembered; select **关闭** (Off) when you are not streaming. While it is on, Alt+Tab shows an extra `SachiCat`, and closing that one turns live capture off.
+- If the capture app does not preserve transparency, select **窗口和直播 → 绿幕背景（色度键）** (Green screen) and apply a green chroma key filter (`#00FF00`). The cat on your desktop does not turn green.
+- After upgrading from 2.10 or earlier, select `SachiCat` again in any existing OBS Window Capture source.
 
 **Build from source (MSVC / MinGW):**
 ```bat

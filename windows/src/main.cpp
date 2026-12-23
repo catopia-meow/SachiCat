@@ -23,6 +23,7 @@
 #include "ReportWindow.hpp"
 #include "Focus.hpp"
 #include "CatCursors.hpp"
+#include "CaptureWindow.hpp"
 #include <SachiVersion.h>
 
 #pragma comment(lib, "user32.lib")
@@ -31,6 +32,7 @@
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "wtsapi32.lib")
+#pragma comment(lib, "dwmapi.lib")
 
 namespace {
 
@@ -97,6 +99,7 @@ enum MenuCmd : UINT {
     CMD_TOGGLE_CONTROLS,
     CMD_MUSIC,
     CMD_TOGGLE_DOUBLE_CLICK_WAKE,
+    CMD_CAPTURE_OFF,
     CMD_CAPTURE_TRANSPARENT,
     CMD_CAPTURE_GREEN,
     CMD_COAT_DOPEY_CAT,
@@ -124,6 +127,7 @@ struct AppState {
     AudioBeat audioBeat;
     focus::Companion focus;
     catcursors::Pointers pointers;
+    CaptureWindow capture;
 
     bool isVisible = true;
     bool petPressed = false;
@@ -562,22 +566,14 @@ void setClickThrough(HWND hwnd, bool transparent) {
     }
 }
 
-void setGreenScreenCapture(AppState& app, bool enabled) {
-    if (enabled == app.settings.greenScreenCapture) return;
-    if (enabled) {
-        if (!SetLayeredWindowAttributes(app.hwnd, 0, 255, LWA_ALPHA)) {
-            showTrayBalloon(app, L"SachiCat 直播采集", L"无法启用绿幕窗口。");
-            return;
-        }
-    } else {
-        // UpdateLayeredWindow can resume only after the system resets the layered style.
-        const LONG_PTR ex = GetWindowLongPtrW(app.hwnd, GWL_EXSTYLE);
-        SetWindowLongPtrW(app.hwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
-        SetWindowLongPtrW(app.hwnd, GWL_EXSTYLE, ex);
-    }
-    app.settings.greenScreenCapture = enabled;
+void setLiveCapture(AppState& app, bool enabled, bool green) {
+    const bool starting = enabled && !app.settings.liveCapture;
+    app.settings.liveCapture = enabled;
+    app.settings.greenScreenCapture = green;
     app.settings.saveToRegistry();
+    if (!enabled) app.capture.close();
     app.nextFrameTime = 0.0;
+    if (starting) showTrayBalloon(app, L"SachiCat 直播采集", L"在 OBS 的「窗口采集」里选择 SachiCat，采集方式保持「自动」。");
 }
 
 Pt canvasPoint(POINT local, const RECT& bounds, const CatSettings& settings) {
@@ -738,8 +734,10 @@ HMENU buildMenu(AppState& app) {
     add(window, Kind::Caption, 0, L"按 Ctrl+Alt+Shift+P 切换，按住 Alt 可右键");
     AppendMenuW(window, MF_SEPARATOR, 0, nullptr);
     add(window, Kind::Caption, 0, L"直播采集");
-    add(window, Kind::Choice, CMD_CAPTURE_TRANSPARENT, L"透明窗口（WGC）", on(!settings.greenScreenCapture));
-    add(window, Kind::Choice, CMD_CAPTURE_GREEN, L"绿幕窗口（色度键）", on(settings.greenScreenCapture));
+    add(window, Kind::Caption, 0, L"直播采集，OBS 里选 SachiCat");
+    add(window, Kind::Choice, CMD_CAPTURE_OFF, L"关闭", on(!settings.liveCapture));
+    add(window, Kind::Choice, CMD_CAPTURE_TRANSPARENT, L"透明背景", on(settings.liveCapture && !settings.greenScreenCapture));
+    add(window, Kind::Choice, CMD_CAPTURE_GREEN, L"绿幕背景（色度键）", on(settings.liveCapture && settings.greenScreenCapture));
     AppendMenuW(window, MF_SEPARATOR, 0, nullptr);
     add(window, Kind::Row, CMD_RESET_POS, L"重置位置到右下角");
     submenu(menu, window, L"窗口和直播");
@@ -867,9 +865,10 @@ void runCommand(AppState& app, UINT cmd) {
             applyWindowScaleAndPosition(app, false);
             app.settings.saveToRegistry();
             break;
+        case CMD_CAPTURE_OFF:
         case CMD_CAPTURE_TRANSPARENT:
         case CMD_CAPTURE_GREEN:
-            setGreenScreenCapture(app, cmd == CMD_CAPTURE_GREEN);
+            setLiveCapture(app, cmd != CMD_CAPTURE_OFF, cmd == CMD_CAPTURE_GREEN);
             break;
         case CMD_TOGGLE_VISIBLE:
             app.isVisible = !app.isVisible;
@@ -1195,7 +1194,7 @@ void tickAndRender(AppState& app) {
     {
         Gdiplus::Bitmap bmp(w, h, w * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(app.dibBits));
         Gdiplus::Graphics g(&bmp);
-        g.Clear(app.settings.greenScreenCapture ? Gdiplus::Color(255, 0, 255, 0) : Gdiplus::Color(0, 0, 0, 0));
+        g.Clear(Gdiplus::Color(0, 0, 0, 0));
         g.ScaleTransform((float)w / CatPhysics::CanvasWidth, (float)h / CatRenderer::canvasHeight(app.settings));
         CatRenderer::draw(g, app.physics, app.settings, app.isDragging);
         if (app.settings.showControls && !(app.isDragging && app.settings.coatTheme == CatCoatTheme::DopeyCat)) {
@@ -1213,11 +1212,7 @@ void tickAndRender(AppState& app) {
             app.focus.draw(g, now, ui::themeFor(app.physics.outfit));
         }
     }
-    if (app.settings.greenScreenCapture) {
-        // BitBlt capture reads the redirected client area, which UpdateLayeredWindow does not paint.
-        RedrawWindow(app.hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_NOERASE);
-        return;
-    }
+    if (app.settings.liveCapture) app.capture.present(app.memDC, app.dibBits, w, h, app.settings.greenScreenCapture);
 
     POINT ptDst = { wr.left, wr.top };
     SIZE szWnd = { w, h };
@@ -1264,6 +1259,9 @@ double frameIntervalFor(const AppState& app, double now) {
 
 void renderIfDue(AppState& app) {
     double now = nowSeconds();
+    app.capture.passFocusOn();
+    if (app.capture.takeCloseRequest()) setLiveCapture(app, false, app.settings.greenScreenCapture);
+    if (!app.isVisible) app.capture.setVisible(false);
     updateFocus(app, now); // before the frame check, so the timer also runs while the cat is hidden
     if (now < app.nextFrameTime) return;
     const double interval = frameIntervalFor(app, now);
@@ -1274,17 +1272,6 @@ void renderIfDue(AppState& app) {
 LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     AppState* app = g_app;
     switch (msg) {
-        case WM_PAINT:
-        case WM_PRINTCLIENT:
-            if (app && hwnd == app->hwnd && app->settings.greenScreenCapture) {
-                PAINTSTRUCT paint{};
-                HDC dc = msg == WM_PAINT ? BeginPaint(hwnd, &paint) : reinterpret_cast<HDC>(wParam);
-                if (app->memDC) BitBlt(dc, 0, 0, app->bufW, app->bufH, app->memDC, 0, 0, SRCCOPY);
-                if (msg == WM_PAINT) EndPaint(hwnd, &paint);
-                return 0;
-            }
-            break;
-
         case WM_INPUT:
             if (app) app->input.handleRawInput(lParam);
             return DefWindowProcW(hwnd, msg, wParam, lParam);
@@ -1574,6 +1561,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                         DestroyWindow(app->menuOwnerHwnd);
                         app->menuOwnerHwnd = nullptr;
                     }
+                    app->capture.close();
                     app->destroyBuffer();
                 }
                 PostQuitMessage(0);
@@ -1764,8 +1752,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         computeDefaultOrigin(initW, initH, initX, initY);
     }
 
-    // OBS excludes tool windows even when they are visible.
-    DWORD exStyle = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT
+    // OBS lists every window but tool windows. This one cannot be captured, so only CaptureWindow is listed.
+    DWORD exStyle = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW
                   | (app.settings.alwaysOnTop ? WS_EX_TOPMOST : 0);
 
     app.hwnd = CreateWindowExW(
@@ -1784,9 +1772,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         return 1;
     }
 
-    if (app.settings.greenScreenCapture && !SetLayeredWindowAttributes(app.hwnd, 0, 255, LWA_ALPHA)) {
-        app.settings.greenScreenCapture = false;
-    }
     applyWindowScaleAndPosition(app, false);
     app.input.registerRawInput(app.hwnd);
     setTrayPortrait(app, NIM_ADD);

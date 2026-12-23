@@ -4,6 +4,17 @@
   <b>简体中文</b> | <a href="README.en.md">English</a>
 </p>
 
+## 功能一览
+
+<p align="center">
+  <img src="assets/new_features.png" alt="SachiCat 新功能一览：专注陪伴、好感与成就、打字日报、节日装扮、待机小动作、新菜单、猫猫鼠标指针（仅 Windows）" width="720">
+</p>
+
+<p align="center">
+  <a href="assets/existing_features.png"><img src="assets/existing_features.png" alt="SachiCat 已有功能一览：听音乐、摸头和抢饭的反应、手速彩蛋、数位板和街机模式、捕猎模式、直播采集、六款皮肤" width="49%"></a>
+  <a href="assets/dopey_cat.png"><img src="assets/dopey_cat.png" alt="呆猫专属：翻滚、五种招式、够光标、吃团子、扔大桶、躺平睡觉。本图为《怪物猎人》同人创作，非官方作品" width="49%"></a>
+</p>
+
 ## 虎鲸猫皮肤（Windows / macOS）
 
 这个分支加入了黑白燕尾服配色的「虎鲸猫」皮肤，Windows 版和 macOS 版都有，外观和功能保持一致。首次运行默认显示虎鲸猫。右键小猫（macOS 为菜单栏图标），打开「装扮」，即可在虎鲸猫和原版皮肤之间切换。
@@ -132,8 +143,10 @@ open SachiCat.app
 
 **直播采集**
 
-- 右键虎鲸猫，选择「窗口和直播 → 透明窗口（WGC）」。在 OBS 的「窗口采集」中选中 `SachiCat`，采集方式选「新版 (WGC)」。旧版 OBS 将此选项显示为「Windows 10 (1903 及以上)」。
-- 如果采集软件没有保留透明背景，选择「窗口和直播 → 绿幕窗口（色度键）」。采集 `SachiCat` 窗口，再添加绿色色度键滤镜（`#00FF00`）。OBS 的「自动」采集方式可用于此模式。
+- 右键小猫，选择「窗口和直播 → 透明背景」，再在 OBS 的「窗口采集」中选中 `SachiCat`，采集方式保持「自动」。OBS 采集的是屏幕外的一只同步小猫，所以桌面上的小猫不会出现黄框。
+- 这个开关会记住，不直播时选「关闭」即可。打开时 Alt+Tab 里会多一个 `SachiCat`，关掉它也等于关闭直播采集。
+- 如果采集软件没有保留透明背景，选择「窗口和直播 → 绿幕背景（色度键）」，再添加绿色色度键滤镜（`#00FF00`）。桌面上的小猫不会变绿。
+- 从 2.10 或更早版本升级后，请在已有的 OBS 窗口采集来源里重新选一次 `SachiCat`。
 
 **本地源码编译（MSVC / MinGW）：**
 ```bat
