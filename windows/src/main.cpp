@@ -1290,6 +1290,10 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             break;
 
+        case WM_MOUSEACTIVATE:
+            if (app && hwnd == app->hwnd) return MA_NOACTIVATE;
+            break;
+
         case WM_INPUT:
             if (app) app->input.handleRawInput(lParam);
             return DefWindowProcW(hwnd, msg, wParam, lParam);
@@ -1774,8 +1778,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         computeDefaultOrigin(initW, initH, initX, initY);
     }
 
-    // OBS excludes tool windows even when they are visible.
-    DWORD exStyle = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT
+    // Windows Graphics Capture (WGC in OBS) refuses windows with WS_EX_NOACTIVATE or WS_EX_TOOLWINDOW, and
+    // windows whose owner is a tool window. Without those styles a plain hidden owner keeps the cat off the
+    // taskbar, and WM_MOUSEACTIVATE keeps clicks on it from taking the keyboard focus.
+    const HWND overlayOwner = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, hInst, nullptr);
+    DWORD exStyle = WS_EX_LAYERED | WS_EX_TRANSPARENT
                   | (app.settings.alwaysOnTop ? WS_EX_TOPMOST : 0);
 
     app.hwnd = CreateWindowExW(
@@ -1784,7 +1791,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         L"SachiCat",
         WS_POPUP,
         initX, initY, initW, initH,
-        nullptr, nullptr, hInst, nullptr
+        overlayOwner, nullptr, hInst, nullptr
     );
     if (!app.hwnd) {
         if (app.menuOwnerHwnd) DestroyWindow(app.menuOwnerHwnd);
