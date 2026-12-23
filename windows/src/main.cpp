@@ -59,7 +59,6 @@ constexpr wchar_t ORCA_RELEASE_PAGE[] = L"https://github.com/catopia-meow/SachiC
 constexpr UINT WM_TRAYICON = WM_APP + 1;
 constexpr UINT WM_WAKE_EXISTING = WM_APP + 2;
 constexpr UINT WM_REQUEST_QUIT = WM_APP + 5; // posted by a newer / elevated instance that is taking over
-constexpr UINT WM_PASS_FOCUS_ON = WM_APP + 6;
 constexpr UINT_PTR TIMER_RENDER = 1;
 constexpr int HOTKEY_CLICKTHROUGH_ID = 101;
 UINT g_msgTaskbarCreated = 0;
@@ -574,7 +573,8 @@ void setClickThrough(HWND hwnd, bool transparent) {
 }
 
 /// When a program closes, Windows may give the focus to the cat because it is the topmost window left.
-/// Gives it to the next window a user could have been working in.
+/// Gives it to the next window a user could have been working in. Checked on every tick, because during
+/// WM_ACTIVATE the change is not finished and there may be no foreground window yet.
 void passFocusOn(HWND hwnd) {
     if (GetForegroundWindow() != hwnd) return;
     for (HWND next = GetWindow(hwnd, GW_HWNDNEXT); next; next = GetWindow(next, GW_HWNDNEXT)) {
@@ -1291,6 +1291,7 @@ double frameIntervalFor(const AppState& app, double now) {
 
 void renderIfDue(AppState& app) {
     double now = nowSeconds();
+    passFocusOn(app.hwnd);
     updateFocus(app, now); // before the frame check, so the timer also runs while the cat is hidden
     if (now < app.nextFrameTime) return;
     const double interval = frameIntervalFor(app, now);
@@ -1311,15 +1312,6 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 return 0;
             }
             break;
-
-        case WM_ACTIVATE:
-            // Not from inside the activation itself, which Windows has not finished yet.
-            if (app && hwnd == app->hwnd && LOWORD(wParam) != WA_INACTIVE) PostMessageW(hwnd, WM_PASS_FOCUS_ON, 0, 0);
-            break;
-
-        case WM_PASS_FOCUS_ON:
-            if (app && hwnd == app->hwnd) passFocusOn(hwnd);
-            return 0;
 
         case WM_INPUT:
             if (app) app->input.handleRawInput(lParam);
