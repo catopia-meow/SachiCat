@@ -4,6 +4,8 @@
   <b>简体中文</b> | <a href="README.en.md">English</a>
 </p>
 
+> **macOS 版说明**　GitHub Actions 多次排队超时，未能分配到 Mac 构建机，因此暂停 macOS 自动构建。v2.11 之后的版本未经 macOS 构建测试。
+
 ## 功能一览
 
 <p align="center">
@@ -105,13 +107,13 @@ Windows 版可以把鼠标指针也换成猫：在右键菜单里打开「猫猫
 
 ## 📦 下载与运行
 
-前往右侧 **[Releases](../../releases)** 页面直接下载对应系统版本（由 GitHub Actions 自动编译）：
+Windows 和 Linux／统信 UOS 版可在 **[Releases](../../releases)** 下载。
 
 ### 🍎 macOS (Apple Silicon & Intel 通用 · macOS 13+)
 
-> **本次更新的 macOS 版本尚未在 Mac 上实机测试。**
+> v2.11 通用包未经 Mac 实机测试。如需自行构建，请在 Mac 上进入仓库根目录，运行 `bash build.sh`。
 
-1. 下载 [SachiCat-macOS-universal.zip](https://github.com/catopia-meow/SachiCat/releases/latest) 解压，将 `SachiCat.app` 拖入「应用程序」打开（常驻顶部菜单栏，不占 Dock）。
+1. 下载 [v2.11 SachiCat-macOS-universal.zip](https://github.com/catopia-meow/SachiCat/releases/tag/v2.11) 解压，将 `SachiCat.app` 拖入「应用程序」打开（常驻顶部菜单栏，不占 Dock）。
 2. 首次使用点击小猫底部提示胶囊，前往 **系统设置 → 隐私与安全性 → 输入监控** 勾选 `SachiCat` 后在菜单栏点「重启 SachiCat」即可全局监听打字与游戏按键。
 3. 支持在菜单中一键开启 **开机自动启动**；开启「完全鼠标穿透」后，可通过顶部菜单栏小猫图标或 **按住 `⌥ Option` 键直接右键/拖动小猫**。
 
@@ -199,7 +201,7 @@ KuroCat/
 │   ├── src/                   # KeyMap / InputEngine / CatPhysics / CatRenderer / main.cpp
 │   ├── build.sh               # 本地编译脚本
 │   └── build_deb.sh           # 一键打包 Debian / 统信 UOS .deb 安装包
-└── .github/workflows/build.yml # macOS + Windows + Linux (x86_64 & arm64) 全平台自动发版
+└── .github/workflows/build.yml # Windows 和 Linux／统信 UOS 自动发版
 ```
 
 ---

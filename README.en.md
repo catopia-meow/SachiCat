@@ -4,6 +4,8 @@
   <a href="README.md">简体中文</a> | <b>English</b>
 </p>
 
+> **macOS builds are paused.** GitHub Actions repeatedly timed out waiting for a Mac runner. Versions after v2.11 have not been build-tested on macOS.
+
 ## Features at a glance
 
 <p align="center">
@@ -105,13 +107,13 @@ The 6-state previews are natively rendered by the app: Idle, Top-Left Look, Bott
 
 ## 📦 Download & Run
 
-Download pre-built binaries from **[Releases](../../releases)** (built automatically via GitHub Actions):
+Download Windows and Linux/UOS packages from **[Releases](../../releases)**.
 
 ### 🍎 macOS (Universal: Apple Silicon & Intel · macOS 13+)
 
-> **This macOS update has not been tested on Mac hardware.**
+> The v2.11 universal package has not been tested on Mac hardware. To build from source on a Mac, run `bash build.sh` in the repository root.
 
-1. Download [SachiCat-macOS-universal.zip](https://github.com/catopia-meow/SachiCat/releases/latest), unzip it, and drag `SachiCat.app` into **Applications** (lives in the top menu bar, no Dock icon).
+1. Download [v2.11 SachiCat-macOS-universal.zip](https://github.com/catopia-meow/SachiCat/releases/tag/v2.11), unzip it, and drag `SachiCat.app` into **Applications** (lives in the top menu bar, no Dock icon).
 2. On first launch, click the bottom prompt pill to open **System Settings → Privacy & Security → Input Monitoring**, enable `SachiCat`, then click **Restart SachiCat** from the menu bar to enable global typing & gaming capture.
 3. Supports one-click **Launch at Login**. When **Full Click-Through** is enabled, use the menu bar icon or **hold `⌥ Option` and right-click / drag the cat**.
 
@@ -196,7 +198,7 @@ KuroCat/
 │   ├── src/                   # KeyMap / InputEngine / CatPhysics / CatRenderer / main.cpp
 │   ├── build.sh               # Local build script
 │   └── build_deb.sh           # Debian / UOS .deb packager
-└── .github/workflows/build.yml # Automated multi-platform release workflow
+└── .github/workflows/build.yml # Automated Windows and Linux/UOS releases
 ```
 
 ---
