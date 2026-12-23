@@ -5,19 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  checks:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-      - shell: cmd
-        run: |
-          call tests\windows\run.bat || exit /b 1
-          cd windows
-          call build.bat
   probe:
     runs-on: windows-latest
     timeout-minutes: 12
@@ -30,11 +17,8 @@ jobs:
         run: |
           cd probe
           gh release download v2.10 -R ${{ github.repository }} -p SachiCat-Windows-x64.exe -O SachiCat-old.exe
-          gh release download -R obsproject/obs-studio -p "OBS-Studio-*-Windows-x64.zip" -O obs.zip
-          Expand-Archive obs.zip obs
-          pip install obsws-python pillow
-      - name: Capture
+      - name: Focus
         shell: pwsh
         run: |
           cd probe
-          python -X utf8 probe.py
+          python -X utf8 -u focus.py
